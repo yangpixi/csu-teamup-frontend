@@ -1,0 +1,447 @@
+import { useEffect, useState, type CSSProperties } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { event, query, student } from '../api'
+import { useAction, useResource } from '../hooks'
+import { categoryOrder, type Category, type Entry, type Me, type Recruitment } from '../model'
+import { Empty, Failure, Field, Header, Icon, Modal, Segments, Skeleton, TeamCard } from '../ui'
+
+type Feed = { items: Recruitment[]; next_cursor?: string }
+const feedExitDuration = 120
+const filters = ['time', 'location_type', 'join_mode', 'include_full']
+const scopes: [string, string][] = [
+  ['school', '本校'],
+  ['city', '本市'],
+  ['all', '全部'],
+]
+
+export default function Discover({
+  me,
+  active,
+  savedSearch,
+}: {
+  me?: Me
+  active: boolean
+  savedSearch: string
+}) {
+  const [current, setSearch] = useSearchParams()
+  const params = active ? current : new URLSearchParams(savedSearch)
+  const [panel, setPanel] = useState<'school' | 'filter'>()
+  const identity = me?.verification.verified ? me.verification.identity : undefined
+  const scope = params.get('scope') || (identity ? 'school' : 'all')
+  const schoolId = params.get('school_id') || undefined
+  const campusId = params.get('campus_id') || undefined
+  const cityId = params.get('city_id') || undefined
+  const category = params.get('category') || ''
+  const keyword = params.get('q') || ''
+  const school = useResource<Entry[]>('/schools')
+  const campus = useResource<Entry[]>(
+    schoolId || identity?.school_id ? '/schools/' + (schoolId || identity?.school_id) + '/campuses' : null,
+  )
+  const cities = useResource<Entry[]>('/cities')
+  const categories = useResource<Category[]>('/categories')
+  const campusInfo = campus.data?.find((item) => item.id === (campusId || (!schoolId && identity?.campus_id)))
+  const schoolInfo = school.data?.find((item) => item.id === (schoolId || identity?.school_id))
+  const cityInfo = cities.data?.find((item) => item.id === cityId)
+  const choices = categoryOrder.flatMap((code) =>
+    (categories.data || []).filter((item) => item.code === code && item.enabled),
+  )
+  const feedScope = query('/recruitments', {
+    scope,
+    school_id: scope === 'school' ? schoolId : undefined,
+    campus_id: scope === 'school' ? campusId : undefined,
+    city_id: scope === 'city' ? cityId || campusInfo?.city_id : undefined,
+    q: keyword,
+    ...Object.fromEntries(filters.map((key) => [key, params.get(key) || undefined])),
+  })
+  const feedPath = category ? feedScope + '&category=' + encodeURIComponent(category) : feedScope
+  useEffect(() => {
+    if (active) event('discovery_view')
+  }, [active])
+
+  function update(values: Record<string, string>) {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setSearch(next, { replace: true })
+  }
+
+  return (
+    <div hidden={!active}>
+      <div className="discover-header">
+        <Header
+          title="校园找队友"
+          right={
+            <Link
+              className="button primary"
+              to="/publish"
+              state={{ from: '/' + (params.size ? '?' + params.toString() : '') }}
+            >
+              <Icon name="plus" size={18} />
+              发布
+            </Link>
+          }
+          subtitle={
+            <button className="link-button school-picker" onClick={() => setPanel('school')}>
+              <Icon name="pin" size={16} />
+              {[schoolInfo?.name, campusInfo?.name, !schoolInfo && cityInfo?.name]
+                .filter(Boolean)
+                .join(' · ') || '选择学校 / 城市'}
+              <Icon name="down" size={14} />
+            </button>
+          }
+        />
+      </div>
+      <div className="discover-top discover-controls">
+        <Segments
+          options={scopes}
+          value={scope}
+          onChange={(value) => update({ scope: value })}
+          label="浏览范围"
+        />
+        <form
+          className="search-box"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault()
+            update({ q: String(new FormData(e.currentTarget).get('q') || '').trim() })
+          }}
+        >
+          <Icon name="search" size={19} />
+          <input
+            key={keyword}
+            name="q"
+            type="search"
+            aria-label="搜索活动、关键词"
+            placeholder="搜索活动、关键词"
+            defaultValue={keyword}
+            maxLength={50}
+          />
+          {keyword && (
+            <button className="link-button" type="button" onClick={() => update({ q: '' })}>
+              清除
+            </button>
+          )}
+        </form>
+        <Segments
+          className="categories"
+          options={[['', '全部'], ...choices.map((item): [string, string] => [item.code, item.name])]}
+          value={category}
+          onChange={(value) => update({ category: value })}
+          label="招募分类"
+        />
+        <Failure error={categories.error} retry={categories.reload} />
+      </div>
+      <main className="page tab-page">
+        <div className="toolbar">
+          <h2>{scope === 'school' ? '本校正在招募' : scope === 'city' ? '本市正在招募' : '正在招募'}</h2>
+          <div className="inline">
+            <small>最新</small>
+            <button type="button" className="link-button" onClick={() => setPanel('filter')}>
+              <Icon name="filter" size={17} />
+              筛选{filters.some((key) => params.has(key)) && ' · 已启用'}
+            </button>
+          </div>
+        </div>
+        {!identity && scope !== 'all' && (
+          <p className="banner">
+            {(scope === 'school' && !schoolInfo) || (scope === 'city' && !cityId && !campusInfo)
+              ? '选择学校或城市后可缩小范围。'
+              : ''}{' '}
+            当前可浏览公开招募，完成校园认证后可按身份查看校内或本市招募。
+          </p>
+        )}
+        <DiscoverFeed
+          key={feedScope + ':' + !!identity}
+          path={feedPath}
+          clear={() =>
+            update({ q: '', category: '', ...Object.fromEntries(filters.map((key) => [key, ''])) })
+          }
+        />
+      </main>
+      {active && panel === 'school' && (
+        <Modal title="选择学校和城市" onClose={() => setPanel(undefined)}>
+          <SchoolChoice
+            initial={{ school_id: schoolId || '', campus_id: campusId || '', city_id: cityId || '' }}
+            onPick={(next) => {
+              update({
+                ...next,
+                scope: next.school_id ? 'school' : next.city_id ? 'city' : identity ? 'school' : 'all',
+              })
+              setPanel(undefined)
+            }}
+          />
+        </Modal>
+      )}
+      {active && panel === 'filter' && (
+        <Modal title="筛选招募" onClose={() => setPanel(undefined)}>
+          <form
+            className="form-grid"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const data = new FormData(e.currentTarget)
+              update(Object.fromEntries(filters.map((key) => [key, String(data.get(key) || '')])))
+              setPanel(undefined)
+            }}
+          >
+            <Field label="活动时间">
+              <select name="time" defaultValue={params.get('time') || ''}>
+                <option value="">不限</option>
+                <option value="today">今天</option>
+                <option value="week">未来一周</option>
+                <option value="recurring">周期或待协商</option>
+              </select>
+            </Field>
+            <Field label="活动地点">
+              <select name="location_type" defaultValue={params.get('location_type') || ''}>
+                <option value="">不限</option>
+                <option value="ONLINE">线上</option>
+                <option value="OFFLINE">线下</option>
+              </select>
+            </Field>
+            <Field label="加入方式">
+              <select name="join_mode" defaultValue={params.get('join_mode') || ''}>
+                <option value="">不限</option>
+                <option value="APPLICATION">申请审核</option>
+                <option value="DIRECT">直接加入</option>
+              </select>
+            </Field>
+            <label className="check-label">
+              <input
+                type="checkbox"
+                name="include_full"
+                value="true"
+                defaultChecked={params.get('include_full') === 'true'}
+              />
+              包含已招满的队伍
+            </label>
+            <div className="dialog-actions">
+              <button
+                className="button"
+                type="button"
+                onClick={() => {
+                  update(Object.fromEntries(filters.map((key) => [key, ''])))
+                  setPanel(undefined)
+                }}
+              >
+                重置
+              </button>
+              <button className="button primary">应用筛选</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function DiscoverFeed({ path, clear }: { path: string; clear: () => void }) {
+  const [selection, setSelection] = useState<{ path: string; previous?: string }>({ path })
+  if (selection.path !== path) setSelection({ path, previous: selection.path })
+
+  useEffect(() => {
+    if (!selection.previous) return
+
+    const timer = window.setTimeout(() => {
+      setSelection((current) => (current === selection ? { path: selection.path } : current))
+    }, feedExitDuration)
+    return () => window.clearTimeout(timer)
+  }, [selection])
+
+  const paths = selection.previous ? [selection.previous, selection.path] : [selection.path]
+
+  return (
+    <div
+      className="discover-feed"
+      style={{ '--feed-exit-duration': feedExitDuration + 'ms' } as CSSProperties}
+    >
+      {paths.map((feedPath) => {
+        const exiting = feedPath !== selection.path
+        return (
+          <div key={feedPath} className={exiting ? 'discover-feed-exit' : undefined} inert={exiting}>
+            <FeedList path={feedPath} clear={clear} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function FeedList({ path, clear }: { path: string; clear: () => void }) {
+  const first = useResource<Feed>(path)
+  const [pages, setPages] = useState<Feed[]>([])
+  const action = useAction()
+  const rows = [...(first.data?.items || []), ...pages.flatMap((page) => page.items || [])]
+  const next = (pages.at(-1) || first.data)?.next_cursor
+  if (first.loading) {
+    return (
+      <div key="loading" className="discover-feed-loading">
+        <Skeleton />
+      </div>
+    )
+  }
+
+  return (
+    <div key="results" className="stack discover-feed-results">
+      <Failure error={first.error} retry={first.reload} />
+      {first.data && rows.length === 0 && (
+        <Empty
+          title="暂时没有符合条件的组队"
+          text="调整搜索词、范围或筛选条件，看看其他招募。"
+          action={
+            <div className="inline" style={{ justifyContent: 'center' }}>
+              <button className="button" onClick={clear}>
+                清除筛选
+              </button>
+              <Link className="button primary" to="/publish">
+                发布招募
+              </Link>
+            </div>
+          }
+        />
+      )}
+      {Array.from(new Map(rows.map((team) => [team.id, team])).values()).map((team) => (
+        <TeamCard key={team.id} team={team} />
+      ))}
+      <Failure error={action.error} />
+      {next && (
+        <button
+          className="button"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              const page = await student.getJson<Feed>(
+                path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(next),
+              )
+              setPages((previous) => [...previous, page])
+            })
+          }
+        >
+          {action.busy ? '加载中…' : '加载更多'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function SchoolFields({
+  schoolId,
+  campusId,
+  onSchool,
+  onCampus,
+  required,
+}: {
+  schoolId: string
+  campusId: string
+  onSchool: (value: string) => void
+  onCampus: (value: string) => void
+  required?: boolean
+}) {
+  const [keyword, setKeyword] = useState('')
+  const [recent, setRecent] = useState<Entry>()
+  const schools = useResource<Entry[]>(query('/schools', { q: keyword }))
+  const selected = useResource<Entry[]>(schoolId && keyword ? '/schools' : null)
+  const campuses = useResource<Entry[]>(schoolId ? '/schools/' + schoolId + '/campuses' : null)
+  const visible = [...(schools.data || [])]
+  const saved = recent?.id === schoolId ? recent : selected.data?.find((item) => item.id === schoolId)
+  if (saved && !visible.some((item) => item.id === saved.id)) visible.unshift(saved)
+  return (
+    <>
+      <Field label="搜索学校">
+        <span className="search-box">
+          <Icon name="search" size={17} />
+          <input
+            type="search"
+            maxLength={50}
+            aria-label="搜索学校"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="输入学校名称"
+          />
+        </span>
+      </Field>
+      <div className="columns">
+        <Field required={required} label="学校">
+          <select
+            required={required}
+            value={schoolId}
+            onChange={(e) => {
+              setRecent(visible.find((item) => item.id === e.target.value))
+              onSchool(e.target.value)
+            }}
+          >
+            <option value="">请选择学校</option>
+            {visible.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field required={required} label="校区">
+          <select
+            required={required}
+            disabled={!schoolId || campuses.loading}
+            value={campusId}
+            onChange={(e) => onCampus(e.target.value)}
+          >
+            <option value="">{required ? '请选择校区' : '全部校区'}</option>
+            {(campuses.data || []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <Failure
+        error={schools.error || selected.error}
+        retry={() => {
+          schools.reload()
+          selected.reload()
+        }}
+      />
+      <Failure error={campuses.error} retry={campuses.reload} />
+    </>
+  )
+}
+
+function SchoolChoice({
+  initial,
+  onPick,
+}: {
+  initial: { school_id: string; campus_id: string; city_id: string }
+  onPick: (value: typeof initial) => void
+}) {
+  const [choice, setChoice] = useState(initial)
+  const cities = useResource<Entry[]>('/cities')
+  return (
+    <div className="form-grid">
+      <SchoolFields
+        schoolId={choice.school_id}
+        campusId={choice.campus_id}
+        onSchool={(school_id) => setChoice({ school_id, campus_id: '', city_id: '' })}
+        onCampus={(campus_id) => setChoice({ ...choice, campus_id, city_id: '' })}
+      />
+      <Field label="按城市浏览">
+        <select
+          value={choice.city_id}
+          onChange={(e) => setChoice({ school_id: '', campus_id: '', city_id: e.target.value })}
+        >
+          <option value="">请选择城市</option>
+          {(cities.data || []).map((city) => (
+            <option key={city.id} value={city.id}>
+              {city.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Failure error={cities.error} retry={cities.reload} />
+      <p className="muted">这里只修改浏览范围，校园身份以认证信息为准。</p>
+      <button type="button" className="button primary" onClick={() => onPick(choice)}>
+        应用范围
+      </button>
+    </div>
+  )
+}

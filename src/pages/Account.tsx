@@ -1,0 +1,755 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
+import { ApiError, query, student } from '../api'
+import { useAction, useResource, useSession } from '../hooks'
+import { statusNames, type Me, type Profile, type Verification } from '../model'
+import {
+  Empty,
+  Failure,
+  Field,
+  Header,
+  ImageUpload,
+  Modal,
+  Section,
+  SecureImage,
+  Skeleton,
+  When,
+} from '../ui'
+import { safePath } from '../navigation'
+import { SchoolFields } from './Discover'
+
+type Proof = { phone: string; code: string; challenge_id: string }
+const blankProof: Proof = { phone: '', code: '', challenge_id: '' }
+const validPhone = (value: string) => /^1[3-9]\d{9}$/.test(value.replace(/^\+86/, ''))
+const validProof = (value: Proof) =>
+  validPhone(value.phone) && /^\d{6}$/.test(value.code) && Boolean(value.challenge_id)
+
+function SmsFields({
+  purpose,
+  proof,
+  onChange,
+  label = '手机号',
+}: {
+  purpose: string
+  proof: Proof
+  onChange: (value: Proof) => void
+  label?: string
+}) {
+  const [expires, setExpires] = useState(0)
+  const [remaining, setRemaining] = useState(0)
+  const action = useAction()
+  useEffect(() => {
+    if (!expires) return
+    const tick = () => setRemaining(Math.max(0, Math.ceil((expires - Date.now()) / 1000)))
+    const timer = window.setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [expires])
+  const start = (seconds: number) => {
+    setRemaining(seconds)
+    setExpires(Date.now() + seconds * 1000)
+  }
+  return (
+    <div className="form-grid">
+      <Field label={label} required>
+        <input
+          type="tel"
+          autoComplete="tel-national"
+          disabled={action.busy}
+          inputMode="tel"
+          maxLength={14}
+          value={proof.phone}
+          onChange={(event) => onChange({ ...blankProof, phone: event.target.value.trim() })}
+          placeholder="中国大陆手机号码"
+        />
+      </Field>
+      <Field label="短信验证码" required>
+        <input
+          type="text"
+          autoComplete="one-time-code"
+          inputMode="numeric"
+          maxLength={6}
+          disabled={action.busy}
+          value={proof.code}
+          onChange={(event) => onChange({ ...proof, code: event.target.value.replace(/\D/g, '') })}
+        />
+      </Field>
+      <button
+        type="button"
+        className="button"
+        disabled={!validPhone(proof.phone) || remaining > 0 || action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            try {
+              const result = await student.getJson<{ challenge_id: string; resend_after: number }>(
+                '/auth/sms-challenges',
+                { method: 'POST', body: { purpose, phone: proof.phone } },
+              )
+              onChange({ ...proof, code: '', challenge_id: result.challenge_id })
+              start(result.resend_after || 60)
+            } catch (error) {
+              if (error instanceof ApiError && error.retryAfter) start(error.retryAfter)
+              throw error
+            }
+          })
+        }
+      >
+        {remaining ? remaining + ' 秒后可重发' : action.busy ? '发送中…' : '获取验证码'}
+      </button>
+      <Failure error={action.error} />
+    </div>
+  )
+}
+
+export function Login() {
+  const [params] = useSearchParams()
+  const returnTo = safePath(params.get('return_to'))
+  const session = useSession()
+  const navigate = useNavigate()
+  const [proof, setProof] = useState(blankProof)
+  const [agreed, setAgreed] = useState(false)
+  const [reading, setReading] = useState(false)
+  const action = useAction()
+  if (session) return <Navigate to={returnTo} replace />
+  return (
+    <>
+      <Header title="手机号登录" back="/" />
+      <main className="page stack">
+        <Section>
+          <form
+            className="form-grid"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void action.run(async () => {
+                const result = await student.login('/auth/sms-login', {
+                  ...proof,
+                  agreement_version: 'v1',
+                  return_to: returnTo,
+                })
+                navigate(safePath(result.return_to || returnTo), { replace: true })
+              })
+            }}
+          >
+            <SmsFields purpose="login" proof={proof} onChange={setProof} />
+            <label className="check-label">
+              <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+              我已阅读并同意账号与隐私说明
+            </label>
+            <button className="link-button accent" type="button" onClick={() => setReading(true)}>
+              阅读账号与隐私说明
+            </button>
+            <Failure error={action.error} />
+            <button className="button primary" disabled={!agreed || !validProof(proof) || action.busy}>
+              {action.busy ? '登录中…' : '登录 / 注册'}
+            </button>
+          </form>
+        </Section>
+        <Link className="link-button" to="/account-appeal">
+          账号受限申诉
+        </Link>
+        {reading && (
+          <Modal title="账号与隐私说明" onClose={() => setReading(false)}>
+            <p>
+              手机号用于验证码登录、账号找回及安全验证。公开资料展示昵称和已授权展示的校园身份信息。请勿在公开招募填写手机号、学号、真实姓名或联系二维码。
+            </p>
+            <p>
+              校园认证材料用于人工审核。联系方式由发起人设置，仅在具备查看权限的队伍成员中开放。账号设置提供换绑和注销申请入口。
+            </p>
+          </Modal>
+        )}
+      </main>
+    </>
+  )
+}
+
+export function VerificationPage({ reloadMe }: { reloadMe: () => void }) {
+  const [params] = useSearchParams()
+  const returnTo = safePath(params.get('return_to'), '/me')
+  const verification = useResource<Verification>('/me/verification')
+  const help = useResource<{ review_hours: string }>('/help')
+  const action = useAction()
+  const [show, setShow] = useState(false)
+  const [selected, setSelected] = useState('')
+  const detail = useResource<{
+    document: { name: string; student_no: string; note: string }
+    asset_ids: string[]
+  }>(selected ? '/verification-requests/' + selected : null)
+  const latest = verification.data?.requests?.[0]
+  return (
+    <>
+      <Header title="校园认证" back={returnTo} />
+      <main className="page stack">
+        <Failure error={verification.error} retry={verification.reload} />
+        <Failure error={action.error} />
+        {verification.loading && <Skeleton count={1} />}
+        {verification.data && (
+          <Section
+            title={
+              verification.data.status === 'PENDING'
+                ? '校园身份审核中'
+                : statusNames[verification.data.status] || '校园认证'
+            }
+          >
+            {help.data?.review_hours && <p>审核时段 {help.data.review_hours}</p>}
+            {verification.data.verified && (
+              <p>
+                认证有效期至 <When date={verification.data.identity?.valid_until} full />
+              </p>
+            )}
+            {latest?.reason && <p>审核说明 {latest.reason}</p>}
+            {latest?.status === 'PENDING' ? (
+              <button
+                className="button danger"
+                disabled={action.busy}
+                onClick={() => {
+                  if (window.confirm('撤回这份校园认证申请？'))
+                    void action.run(async () => {
+                      await student.getJson('/verification-requests/' + latest.id + '/withdraw', {
+                        method: 'POST',
+                        body: { version: latest.version },
+                      })
+                      verification.reload()
+                      reloadMe()
+                    })
+                }}
+              >
+                撤回审核申请
+              </button>
+            ) : (
+              <button className="button primary" onClick={() => setShow((value) => !value)}>
+                {show ? '收起认证表单' : verification.data.verified ? '提交续期认证' : '填写认证申请'}
+              </button>
+            )}
+          </Section>
+        )}
+        {show && (
+          <VerificationForm
+            onDone={() => {
+              setShow(false)
+              verification.reload()
+              reloadMe()
+            }}
+          />
+        )}
+        {verification.data?.requests?.length ? (
+          <Section title="认证记录">
+            {verification.data.requests.map((item) => (
+              <div className="menu-row" key={item.id}>
+                <span>{statusNames[item.status] || item.status}</span>
+                <small>
+                  <When date={item.created_at} />
+                </small>
+                <button className="link-button accent" onClick={() => setSelected(item.id)}>
+                  查看
+                </button>
+              </div>
+            ))}
+          </Section>
+        ) : null}
+        {latest && ['REJECTED', 'REVOKED'].includes(verification.data?.status || '') && (
+          <Link
+            className="button"
+            to={query('/me/appeals', { object_type: 'VERIFICATION', object_id: latest.id })}
+          >
+            提交认证申诉
+          </Link>
+        )}
+        {selected && (
+          <Modal title="认证申请材料" onClose={() => setSelected('')}>
+            {detail.loading && <Skeleton count={1} />}
+            <Failure error={detail.error} retry={detail.reload} />
+            {detail.data && (
+              <div className="stack">
+                <p>姓名 {detail.data.document.name}</p>
+                <p>学号 {detail.data.document.student_no}</p>
+                {detail.data.document.note && <p>{detail.data.document.note}</p>}
+                <div className="photo-grid">
+                  {detail.data.asset_ids?.map((id) => (
+                    <SecureImage
+                      key={id}
+                      path={'/assets/' + id + '/content'}
+                      alt="本人提交的认证材料"
+                      className="asset-photo"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </Modal>
+        )}
+      </main>
+    </>
+  )
+}
+
+function VerificationForm({ onDone }: { onDone: () => void }) {
+  const [school, setSchool] = useState('')
+  const [campus, setCampus] = useState('')
+  const [ids, setIds] = useState<string[]>([])
+  const [uploads, setUploads] = useState(0)
+  const [suggest, setSuggest] = useState(false)
+  const action = useAction()
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    void action.run(async () => {
+      if (!ids.length) throw new Error('请上传至少一张清晰的校园身份证明')
+      const expires = String(form.get('expires') || '')
+      await student.getJson('/verification-requests', {
+        method: 'POST',
+        body: {
+          school_id: school,
+          campus_id: campus,
+          name: String(form.get('name')).trim(),
+          student_no: String(form.get('student_no')).trim(),
+          note: form.get('note'),
+          asset_ids: ids,
+          consent_version: 'v1',
+          card_expires_at: expires ? new Date(expires + 'T23:59:59+08:00').toISOString() : undefined,
+        },
+      })
+      onDone()
+    })
+  }
+  return (
+    <>
+      <Section title="填写校园身份">
+        <form className="form-grid" onSubmit={submit}>
+          <SchoolFields
+            schoolId={school}
+            campusId={campus}
+            onSchool={(value) => {
+              setSchool(value)
+              setCampus('')
+            }}
+            onCampus={setCampus}
+            required
+          />
+          <button type="button" className="link-button accent" onClick={() => setSuggest(true)}>
+            找不到学校或校区
+          </button>
+          <Field label="真实姓名" required>
+            <input name="name" required minLength={2} maxLength={50} autoComplete="name" />
+          </Field>
+          <Field label="学号" required>
+            <input name="student_no" required minLength={2} maxLength={40} autoComplete="off" />
+          </Field>
+          <Field label="证件有效期（选填）">
+            <input name="expires" type="date" />
+          </Field>
+          <Field label="补充说明（选填）">
+            <textarea name="note" rows={2} maxLength={300} />
+          </Field>
+          <ImageUpload
+            purpose="VERIFICATION"
+            ids={ids}
+            onChange={setIds}
+            onPendingChange={(delta) => setUploads((count) => count + delta)}
+            label="校园身份证明（1–3 张，每张不超过 10 MB）"
+          />
+          <label className="check-label">
+            <input type="checkbox" required />
+            我同意将以上信息用于校园身份人工审核
+          </label>
+          <p className="muted">申请材料仅限本人和具备审核权限的工作人员查看。</p>
+          <Failure error={action.error} />
+          <button className="button primary" disabled={action.busy || uploads > 0}>
+            提交审核
+          </button>
+        </form>
+      </Section>
+      {suggest && <SchoolSuggestion close={() => setSuggest(false)} />}
+    </>
+  )
+}
+
+function SchoolSuggestion({ close }: { close: () => void }) {
+  const action = useAction()
+  const [done, setDone] = useState(false)
+  return (
+    <Modal title="学校或校区补录" onClose={close}>
+      {done ? (
+        <p role="status">补录申请已提交，处理结果会通过站内消息通知。</p>
+      ) : (
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            void action.run(async () => {
+              await student.getJson('/school-suggestions', { method: 'POST', body: Object.fromEntries(data) })
+              setDone(true)
+            })
+          }}
+        >
+          <Field label="学校全名" required>
+            <input name="school" required maxLength={100} />
+          </Field>
+          <Field label="校区名称">
+            <input name="campus" maxLength={100} />
+          </Field>
+          <Field label="所在城市" required>
+            <input name="city" required maxLength={50} />
+          </Field>
+          <Failure error={action.error} />
+          <button className="button primary" disabled={action.busy}>
+            提交补录
+          </button>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+export function ProfilePage({ me, reload }: { me?: Me; reload: () => void }) {
+  return (
+    <>
+      <Header title="个人资料" back="/me" />
+      <main className="page">
+        {me ? (
+          <ProfileForm key={me.account.id} profile={me.account} reload={reload} />
+        ) : (
+          <Skeleton count={1} />
+        )}
+      </main>
+    </>
+  )
+}
+function ProfileForm({ profile, reload }: { profile: Profile; reload: () => void }) {
+  const [avatar, setAvatar] = useState(
+    profile.avatar_id && profile.avatar_id !== '0' ? [profile.avatar_id] : [],
+  )
+  const [done, setDone] = useState(false)
+  const [uploads, setUploads] = useState(0)
+  const action = useAction()
+  return (
+    <Section>
+      <form
+        className="form-grid"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          const items = (key: string) =>
+            String(data.get(key) || '')
+              .split(/[、，,]/u)
+              .map((item) => item.trim())
+              .filter(Boolean)
+          void action.run(async () => {
+            await student.getJson('/me', {
+              method: 'PATCH',
+              body: {
+                nickname: data.get('nickname'),
+                bio: data.get('bio'),
+                interests: items('interests'),
+                skills: items('skills'),
+                avatar_id: avatar[0] || '0',
+              },
+            })
+            reload()
+            setDone(true)
+          })
+        }}
+      >
+        <ImageUpload
+          purpose="AVATAR"
+          ids={avatar}
+          onChange={setAvatar}
+          onPendingChange={(delta) => setUploads((count) => count + delta)}
+          label="头像（不超过 5 MB）"
+          max={1}
+        />
+        <Field required label="昵称">
+          <input name="nickname" minLength={2} maxLength={20} required defaultValue={profile.nickname} />
+        </Field>
+        <Field label="个人介绍">
+          <textarea name="bio" rows={4} maxLength={200} defaultValue={profile.bio} />
+        </Field>
+        <Field label="兴趣（用顿号分隔）">
+          <input name="interests" defaultValue={profile.interests?.join('、')} />
+        </Field>
+        <Field label="技能（用顿号分隔）">
+          <input name="skills" defaultValue={profile.skills?.join('、')} />
+        </Field>
+        <Failure error={action.error} />
+        {done && (
+          <p className="banner" role="status">
+            个人资料已保存
+          </p>
+        )}
+        <button className="button primary" disabled={action.busy || uploads > 0}>
+          保存资料
+        </button>
+      </form>
+    </Section>
+  )
+}
+
+export function Settings({ phone }: { phone?: string }) {
+  const navigate = useNavigate()
+  const [flow, setFlow] = useState<'change' | 'deletion'>()
+  const [old, setOld] = useState(blankProof)
+  const [next, setNext] = useState(blankProof)
+  const [confirmed, setConfirmed] = useState(false)
+  const action = useAction()
+  return (
+    <>
+      <Header title="账号与隐私" back="/me" />
+      <main className="page stack">
+        <Section title="手机号">
+          <p>{phone ? phone.replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : '已绑定'}</p>
+          <button
+            className="link-button accent"
+            onClick={() => {
+              setOld(blankProof)
+              setNext(blankProof)
+              setFlow('change')
+            }}
+          >
+            更换手机号
+          </button>
+        </Section>
+        <Section title="账号操作">
+          <div className="inline wrap">
+            <button
+              className="button"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () => {
+                  await student.getJson('/auth/logout', { method: 'POST' })
+                  student.set(null)
+                  navigate('/', { replace: true })
+                })
+              }
+            >
+              退出登录
+            </button>
+            <button
+              className="button danger"
+              onClick={() => {
+                setOld(blankProof)
+                setConfirmed(false)
+                setFlow('deletion')
+              }}
+            >
+              申请注销
+            </button>
+          </div>
+          <Failure error={action.error} />
+        </Section>
+        {flow && (
+          <Modal title={flow === 'change' ? '更换手机号' : '申请注销账号'} onClose={() => setFlow(undefined)}>
+            <div className="form-grid">
+              <SmsFields
+                key={flow}
+                purpose={flow === 'change' ? 'change_old' : 'deletion'}
+                proof={old}
+                onChange={setOld}
+                label="当前绑定手机号"
+              />
+              {flow === 'change' ? (
+                <SmsFields purpose="change_new" proof={next} onChange={setNext} label="新手机号" />
+              ) : (
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(e) => setConfirmed(e.target.checked)}
+                  />
+                  确认注销，提交后账号将立即冻结并进入清理流程
+                </label>
+              )}
+              <Failure error={action.error} />
+              <button
+                className={'button ' + (flow === 'change' ? 'primary' : 'danger')}
+                disabled={
+                  !validProof(old) || (flow === 'change' ? !validProof(next) : !confirmed) || action.busy
+                }
+                onClick={() =>
+                  void action.run(async () => {
+                    await student.getJson(flow === 'change' ? '/me/phone-change' : '/me/deletion-request', {
+                      method: 'POST',
+                      body: flow === 'change' ? { old, new: next } : { ...old, confirmed },
+                    })
+                    student.set(null)
+                    navigate(flow === 'change' ? '/login' : '/', { replace: true })
+                  })
+                }
+              >
+                {flow === 'change' ? '确认换绑' : '确认注销'}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </main>
+    </>
+  )
+}
+
+export function Help() {
+  const state = useResource<{ review_hours: string; appeal_help: string }>('/help')
+  const session = useSession()
+  return (
+    <>
+      <Header title="帮助与反馈" back="/me" />
+      <main className="page stack">
+        <Failure error={state.error} retry={state.reload} />
+        {state.loading && <Skeleton count={1} />}
+        {state.data && (
+          <Section title="审核与申诉">
+            <p>审核时段 {state.data.review_hours || '请关注站内消息'}</p>
+            {state.data.appeal_help && <p>{state.data.appeal_help}</p>}
+          </Section>
+        )}
+        <Section title="常见问题">
+          <p>公开招募可直接浏览。发布或加入队伍需要通过校园认证。</p>
+          <p>加入后可在招募详情查看发起人设置的联系方式，活动结束或取消后会关闭联系入口。</p>
+        </Section>
+        <Link className="button" to={session ? '/me/appeals' : '/account-appeal'}>
+          {session ? '查看我的申诉' : '账号受限申诉'}
+        </Link>
+      </main>
+    </>
+  )
+}
+
+type Appeal = { id: string; status: string; resolution?: string; message?: string }
+export function AccountAppeal() {
+  const [proof, setProof] = useState(blankProof)
+  const [statusMode, setStatusMode] = useState(false)
+  const [result, setResult] = useState<Appeal>()
+  const action = useAction()
+  return (
+    <>
+      <Header title="账号受限申诉" back="/login" />
+      <main className="page stack">
+        <Section>
+          <button
+            className="link-button accent"
+            onClick={() => {
+              setStatusMode((value) => !value)
+              setProof(blankProof)
+              setResult(undefined)
+            }}
+          >
+            {statusMode ? '提交申诉' : '查询申诉进度'}
+          </button>
+          <form
+            className="form-grid"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const data = new FormData(event.currentTarget)
+              void action.run(async () => {
+                const id = String(data.get('id') || '')
+                const response = await student.getJson<Appeal>(
+                  '/auth/account-appeals' + (statusMode ? '/' + id + '/status' : ''),
+                  { method: 'POST', body: statusMode ? proof : { ...proof, message: data.get('message') } },
+                )
+                setResult(response)
+                setProof(blankProof)
+              })
+            }}
+          >
+            <SmsFields purpose="appeal" proof={proof} onChange={setProof} />
+            {statusMode ? (
+              <Field label="申诉编号" required>
+                <input name="id" inputMode="numeric" pattern="[0-9]+" required />
+              </Field>
+            ) : (
+              <Field label="申诉说明" required>
+                <textarea name="message" rows={4} minLength={10} maxLength={500} required />
+              </Field>
+            )}
+            <Failure error={action.error} />
+            <button className="button primary" disabled={!validProof(proof) || action.busy}>
+              {statusMode ? '查询进度' : '提交申诉'}
+            </button>
+          </form>
+        </Section>
+        {result && (
+          <Section title="申诉记录">
+            <p>
+              编号 {result.id} · {statusNames[result.status] || result.status}
+            </p>
+            {result.resolution && <p>{result.resolution}</p>}
+          </Section>
+        )}
+      </main>
+    </>
+  )
+}
+
+export function Appeals() {
+  const [params] = useSearchParams()
+  const [offset, setOffset] = useState(0)
+  const records = useResource<Appeal[]>(query('/me/appeals', { limit: 20, offset }))
+  const action = useAction()
+  const [done, setDone] = useState(false)
+  const object_id = params.get('object_id')
+  const object_type = params.get('object_type')
+  return (
+    <>
+      <Header title="我的申诉" back="/me/help" />
+      <main className="page stack">
+        {object_id && object_type && !done && (
+          <Section title="提交申诉">
+            <form
+              className="form-grid"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const message = new FormData(event.currentTarget).get('message')
+                void action.run(async () => {
+                  await student.getJson('/appeals', {
+                    method: 'POST',
+                    body: { object_id, object_type, message },
+                  })
+                  setDone(true)
+                  records.reload()
+                })
+              }}
+            >
+              <Field label="申诉说明" required>
+                <textarea name="message" rows={4} minLength={10} maxLength={500} required />
+              </Field>
+              <Failure error={action.error} />
+              <button className="button primary" disabled={action.busy}>
+                提交申诉
+              </button>
+            </form>
+          </Section>
+        )}
+        <Failure error={records.error} retry={records.reload} />
+        {records.loading && <Skeleton count={1} />}
+        {records.data && !records.data.length && <Empty title="暂无申诉记录" />}
+        {records.data?.map((item) => (
+          <Section key={item.id} title={statusNames[item.status] || item.status}>
+            <p>{item.message}</p>
+            {item.resolution && <p>{item.resolution}</p>}
+          </Section>
+        ))}
+        <Pager offset={offset} count={records.data?.length || 0} setOffset={setOffset} />
+      </main>
+    </>
+  )
+}
+
+export function Pager({
+  offset,
+  count,
+  setOffset,
+}: {
+  offset: number
+  count: number
+  setOffset: (value: number) => void
+}) {
+  if (!offset && count < 20) return null
+  return (
+    <div className="spread" aria-label="分页">
+      <button className="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 20))}>
+        上一页
+      </button>
+      <small>第 {offset / 20 + 1} 页</small>
+      <button className="button" disabled={count < 20} onClick={() => setOffset(offset + 20)}>
+        下一页
+      </button>
+    </div>
+  )
+}
