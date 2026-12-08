@@ -887,7 +887,6 @@ function VerificationReview() {
   const base = '/verification-requests/' + id
   const source = useResource<ReviewData>(base, admin)
   const action = useAction()
-  const [materials, setMaterials] = useState(false)
   const [decision, setDecision] = useState<'approve' | 'reject' | 'revoke'>()
   const data = source.data
   const schools = useResource<Entry[]>('/schools?limit=50')
@@ -911,7 +910,6 @@ function VerificationReview() {
         },
       )
       setDecision(undefined)
-      setMaterials(false)
       source.reload()
     })
   }
@@ -948,11 +946,6 @@ function VerificationReview() {
           {data.document.note && <p>补充说明 {data.document.note}</p>}
           {data.verification.reason && <p>处理原因 {data.verification.reason}</p>}
           <div className="inline wrap">
-            {Boolean(data.asset_ids?.length) && (
-              <button className="button" onClick={() => setMaterials((value) => !value)}>
-                {materials ? '收起认证材料' : '查看带水印的认证材料'}
-              </button>
-            )}
             {data.verification.status === 'PENDING' && (
               <>
                 <button className="button primary" onClick={() => setDecision('approve')}>
@@ -969,7 +962,7 @@ function VerificationReview() {
               </button>
             )}
           </div>
-          {materials && (
+          {Boolean(data.asset_ids?.length) && (
             <div className="photo-grid">
               {data.asset_ids.map((asset) => (
                 <SecureImage

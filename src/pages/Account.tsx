@@ -59,7 +59,7 @@ function SmsFields({
           maxLength={14}
           value={proof.phone}
           onChange={(event) => onChange({ ...blankProof, phone: event.target.value.trim() })}
-          placeholder="中国大陆手机号码"
+          placeholder="+86"
         />
       </Field>
       <Field label="短信验证码" required>
