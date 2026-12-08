@@ -500,6 +500,7 @@ button.danger {
   width: 50%;
 }
 .discover-feed {
+  --feed-exit-duration: 120ms;
   position: relative;
 }
 .discover-feed-exit {
