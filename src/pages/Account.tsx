@@ -113,7 +113,7 @@ export function Login() {
   return (
     <>
       <Header title="手机号登录" back="/" />
-      <main className="page stack">
+      <main className="page stack login-page">
         <Section>
           <form
             className="form-grid"

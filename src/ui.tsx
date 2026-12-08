@@ -32,7 +32,7 @@ const icons: Record<string, string> = {
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4 3c-.5.3-1 .9-1 2m0 3h.01',
   flag: 'M5 22V3c6-4 8 4 14 0v11c-6 4-8-4-14 0',
   settings:
-    'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2m0 5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-4 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   inbox: 'M4 4h16l2 10v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5L4 4Zm-2 10h6l2 3h4l2-3h6',
 }
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {

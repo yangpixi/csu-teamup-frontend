@@ -564,7 +564,7 @@ function Editor({
             </p>
           </>
         ) : (
-          <>
+          <div className="stack publish-sections">
             <Section title="这次想找谁" className="form-grid">
               <fieldset id="field-category">
                 <legend>招募分类 *</legend>
@@ -722,7 +722,7 @@ function Editor({
                 </div>
               </details>
             </Section>
-          </>
+          </div>
         )}
       </main>
       <footer className="bottom-actions">

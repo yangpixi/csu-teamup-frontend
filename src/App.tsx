@@ -98,6 +98,33 @@ function StudentApp() {
 
     return (
         <div ref={shell} className="app-shell">
+            <div className={'student-navigation' + (primary ? '' : ' student-navigation-secondary')}>
+                <div className="student-navigation-inner">
+                    <Link className="student-brand" to={discovery}>
+                        <Icon name="discover" size={23}/>
+                        校园找队友
+                    </Link>
+                    <nav className="bottom-nav" aria-label="主导航">
+                        {tabs.map(([path, label, icon]) => (
+                            <NavLink to={paths[path] || path} key={path}>
+                                <span className="nav-icon">
+                                    <Icon name={icon} size={21}/>
+                                    {icon === 'bell' && !!unread.data?.count && (
+                                        <span className="nav-count" aria-label={unread.data.count + ' 条未读'}>
+                                            {unread.data.count > 99 ? '99+' : unread.data.count}
+                                        </span>
+                                    )}
+                                </span>
+                                {label}
+                            </NavLink>
+                        ))}
+                    </nav>
+                    <Link className="button primary student-publish" to="/publish" state={{from: discovery}}>
+                        <Icon name="plus" size={18}/>
+                        发布招募
+                    </Link>
+                </div>
+            </div>
             <div ref={page}>
                 <Discover me={me.data} active={pathname === '/'} savedSearch={discovery.split('?')[1] || ''}/>
                 <Routes>
@@ -276,23 +303,6 @@ function StudentApp() {
                     />
                 </Routes>
             </div>
-            {primary && (
-                <nav className="bottom-nav" aria-label="主导航">
-                    {tabs.map(([path, label, icon]) => (
-                        <NavLink to={paths[path] || path} end key={path}>
-              <span className="nav-icon">
-                <Icon name={icon} size={21}/>
-                  {icon === 'bell' && !!unread.data?.count && (
-                      <span className="nav-count" aria-label={unread.data.count + ' 条未读'}>
-                    {unread.data.count > 99 ? '99+' : unread.data.count}
-                  </span>
-                  )}
-              </span>
-                            {label}
-                        </NavLink>
-                    ))}
-                </nav>
-            )}
         </div>
     )
 }

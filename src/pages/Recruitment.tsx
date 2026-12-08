@@ -36,7 +36,7 @@ export default function RecruitmentPage({
   return (
     <>
       <Header title="招募详情" back={discovery} />
-      <main className="page stack">
+      <main className="page stack recruitment-page">
         {resource.loading && <Skeleton />}
         <Failure error={resource.error} retry={resource.reload} />
         {resource.data && !resource.error && (
@@ -100,111 +100,115 @@ function TeamView({
         </p>
       )}
       <Failure error={action.error} />
-      <Section title={team.title}>
-        <span className={'badge ' + (team.status === 'OPEN' ? 'green' : '')}>
-          {statusNames[team.status] || team.status}
-        </span>
-        {active ? (
-          <TeamFacts team={team} confirmed={team.confirmed_count} />
-        ) : (
-          <p>{team.activity_reason || '本次活动已结束，历史记录仅保留活动摘要。'}</p>
-        )}
-        {active && Boolean(team.asset_ids?.length) && (
-          <div className="photo-grid">
-            {team.asset_ids.map((id, index) => (
-              <SecureImage
-                key={id}
-                path={'/assets/' + id + '/content'}
-                alt={'活动图片 ' + (index + 1)}
-                className="asset-photo"
-              />
-            ))}
-          </div>
-        )}
-      </Section>
-      <Section title="发起人">
-        <div className="spread">
-          <div className="inline">
-            <Avatar person={team.owner} context={team.id} />
-            {team.owner.nickname}
-            {team.owner.verified && <span className="badge green">已认证</span>}
-          </div>
-          {!!team.owner.id && active && (
-            <Link className="link-button accent" to={query('/users/' + team.owner.id, { context: team.id })}>
-              查看资料
-            </Link>
+      <div className="recruitment-layout stack">
+        <Section title={team.title}>
+          <span className={'badge ' + (team.status === 'OPEN' ? 'green' : '')}>
+            {statusNames[team.status] || team.status}
+          </span>
+          {active ? (
+            <TeamFacts team={team} confirmed={team.confirmed_count} />
+          ) : (
+            <p>{team.activity_reason || '本次活动已结束，历史记录仅保留活动摘要。'}</p>
           )}
-        </div>
-        {active && <small>{[team.school_name, team.campus_name].filter(Boolean).join(' · ')}</small>}
-      </Section>
-      {active && (
-        <Section title="队伍操作">
-          <div className="inline wrap">
-            {team.status === 'OPEN' && !session && (
-              <Link className="button primary" to={loginPath(here.pathname + here.search)}>
-                登录后加入
-              </Link>
-            )}
-            {team.status === 'OPEN' && session && cap.reason === 'campus_verification_required' && (
-              <Link
-                className="button primary"
-                to={query('/me/verification', { return_to: here.pathname + here.search })}
-              >
-                认证后加入
-              </Link>
-            )}
-            {(cap.can_apply || cap.can_join) && (
-              <button className="button primary" onClick={() => setDialog('join')}>
-                {cap.can_join ? '直接加入' : '申请加入'}
-              </button>
-            )}
-            {pending && (
-              <Link className="button" to="/me/applications?filter=PENDING">
-                申请待审核 · 查看或撤回
-              </Link>
-            )}
-            {cap.reason === 'REJECTED' && <span className="badge">申请未通过</span>}
-            {member && (
-              <Link className="button" to={teamPath + '/members'}>
-                成员名单
-              </Link>
-            )}
-            {cap.can_view_contacts && (
-              <button
-                className="button primary"
-                onClick={() => {
-                  if (!showContacts) event('contact_opened', team.id)
-                  setShowContacts((value) => !value)
-                }}
-              >
-                {showContacts ? '收起联系方式' : '查看联系方式'}
-              </button>
-            )}
-            {cap.can_leave && (
-              <button className="button danger" onClick={() => setDialog('leave')}>
-                退出队伍
-              </button>
-            )}
-            {cap.can_manage && (
-              <button className="button" onClick={() => setDialog('manage')}>
-                管理招募
-              </button>
-            )}
-            <button className="button" disabled={action.busy} onClick={() => void action.run(share)}>
-              分享
-            </button>
-            {session && (
-              <Link
-                className="link-button"
-                to={query('/reports/new', { object_type: 'RECRUITMENT', object_id: team.id })}
-              >
-                举报招募
-              </Link>
-            )}
-          </div>
+          {active && Boolean(team.asset_ids?.length) && (
+            <div className="photo-grid">
+              {team.asset_ids.map((id, index) => (
+                <SecureImage
+                  key={id}
+                  path={'/assets/' + id + '/content'}
+                  alt={'活动图片 ' + (index + 1)}
+                  className="asset-photo"
+                />
+              ))}
+            </div>
+          )}
         </Section>
-      )}
-      {showContacts && cap.can_view_contacts && <ContactsPanel team={team} changed={changed} />}
+        <div className="stack recruitment-sidebar">
+          <Section title="发起人">
+            <div className="spread">
+              <div className="inline">
+                <Avatar person={team.owner} context={team.id} />
+                {team.owner.nickname}
+                {team.owner.verified && <span className="badge green">已认证</span>}
+              </div>
+              {!!team.owner.id && active && (
+                <Link className="link-button accent" to={query('/users/' + team.owner.id, { context: team.id })}>
+                  查看资料
+                </Link>
+              )}
+            </div>
+            {active && <small>{[team.school_name, team.campus_name].filter(Boolean).join(' · ')}</small>}
+          </Section>
+          {active && (
+            <Section title="队伍操作">
+              <div className="inline wrap">
+                {team.status === 'OPEN' && !session && (
+                  <Link className="button primary" to={loginPath(here.pathname + here.search)}>
+                    登录后加入
+                  </Link>
+                )}
+                {team.status === 'OPEN' && session && cap.reason === 'campus_verification_required' && (
+                  <Link
+                    className="button primary"
+                    to={query('/me/verification', { return_to: here.pathname + here.search })}
+                  >
+                    认证后加入
+                  </Link>
+                )}
+                {(cap.can_apply || cap.can_join) && (
+                  <button className="button primary" onClick={() => setDialog('join')}>
+                    {cap.can_join ? '直接加入' : '申请加入'}
+                  </button>
+                )}
+                {pending && (
+                  <Link className="button" to="/me/applications?filter=PENDING">
+                    申请待审核 · 查看或撤回
+                  </Link>
+                )}
+                {cap.reason === 'REJECTED' && <span className="badge">申请未通过</span>}
+                {member && (
+                  <Link className="button" to={teamPath + '/members'}>
+                    成员名单
+                  </Link>
+                )}
+                {cap.can_view_contacts && (
+                  <button
+                    className="button primary"
+                    onClick={() => {
+                      if (!showContacts) event('contact_opened', team.id)
+                      setShowContacts((value) => !value)
+                    }}
+                  >
+                    {showContacts ? '收起联系方式' : '查看联系方式'}
+                  </button>
+                )}
+                {cap.can_leave && (
+                  <button className="button danger" onClick={() => setDialog('leave')}>
+                    退出队伍
+                  </button>
+                )}
+                {cap.can_manage && (
+                  <button className="button" onClick={() => setDialog('manage')}>
+                    管理招募
+                  </button>
+                )}
+                <button className="button" disabled={action.busy} onClick={() => void action.run(share)}>
+                  分享
+                </button>
+                {session && (
+                  <Link
+                    className="link-button"
+                    to={query('/reports/new', { object_type: 'RECRUITMENT', object_id: team.id })}
+                  >
+                    举报招募
+                  </Link>
+                )}
+              </div>
+            </Section>
+          )}
+          {showContacts && cap.can_view_contacts && <ContactsPanel team={team} changed={changed} />}
+        </div>
+      </div>
       {dialog === 'join' && (
         <Modal title={cap.can_join ? '确认加入队伍' : '申请加入队伍'} onClose={() => setDialog(undefined)}>
           <form

@@ -68,13 +68,13 @@ export default function Discover({
   }
 
   return (
-    <div hidden={!active}>
+    <div hidden={!active} className="discover-page">
       <div className="discover-header">
         <Header
           title="校园找队友"
           right={
             <Link
-              className="button primary"
+              className="button primary discover-publish"
               to="/publish"
               state={{ from: '/' + (params.size ? '?' + params.toString() : '') }}
             >
@@ -123,6 +123,9 @@ export default function Discover({
               清除
             </button>
           )}
+          <button className="button discover-search-submit" type="submit">
+            搜索
+          </button>
         </form>
         <Segments
           className="categories"
