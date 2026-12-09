@@ -13,7 +13,7 @@ import {
   type Profile,
   type Recruitment,
 } from '../model'
-import { Avatar, Empty, Failure, Field, Header, Modal, Section, SecureImage, Skeleton, When } from '../ui'
+import { Avatar, Empty, Failure, Field, Header, Icon, Modal, Section, SecureImage, Skeleton, When } from '../ui'
 import { Pager } from './Account'
 import { ContactFields } from './Publish'
 import { loginPath } from '../navigation'
@@ -106,7 +106,7 @@ function TeamView({
             {statusNames[team.status] || team.status}
           </span>
           {active ? (
-            <TeamFacts team={team} confirmed={team.confirmed_count} />
+            <TeamFacts team={team} confirmed={team.confirmed_count} showIcons />
           ) : (
             <p>{team.activity_reason || '本次活动已结束，历史记录仅保留活动摘要。'}</p>
           )}
@@ -141,7 +141,7 @@ function TeamView({
           </Section>
           {active && (
             <Section title="队伍操作">
-              <div className="inline wrap">
+              <div className="recruitment-action-grid">
                 {team.status === 'OPEN' && !session && (
                   <Link className="button primary" to={loginPath(here.pathname + here.search)}>
                     登录后加入
@@ -161,19 +161,15 @@ function TeamView({
                   </button>
                 )}
                 {pending && (
-                  <Link className="button" to="/me/applications?filter=PENDING">
+                  <Link className="button recruitment-action-wide" to="/me/applications?filter=PENDING">
                     申请待审核 · 查看或撤回
                   </Link>
                 )}
-                {cap.reason === 'REJECTED' && <span className="badge">申请未通过</span>}
-                {member && (
-                  <Link className="button" to={teamPath + '/members'}>
-                    成员名单
-                  </Link>
-                )}
+                {cap.reason === 'REJECTED' && <span className="badge recruitment-action-wide">申请未通过</span>}
                 {cap.can_view_contacts && (
                   <button
                     className="button primary"
+                    aria-expanded={showContacts}
                     onClick={() => {
                       if (!showContacts) event('contact_opened', team.id)
                       setShowContacts((value) => !value)
@@ -182,17 +178,25 @@ function TeamView({
                     {showContacts ? '收起联系方式' : '查看联系方式'}
                   </button>
                 )}
-                {cap.can_leave && (
-                  <button className="button danger" onClick={() => setDialog('leave')}>
-                    退出队伍
-                  </button>
+                {member && (
+                  <Link className="button" to={teamPath + '/members'}>
+                    成员名单
+                  </Link>
                 )}
                 {cap.can_manage && (
                   <button className="button" onClick={() => setDialog('manage')}>
                     管理招募
                   </button>
                 )}
-                <button className="button" disabled={action.busy} onClick={() => void action.run(share)}>
+                {cap.can_leave && (
+                  <button className="button danger" onClick={() => setDialog('leave')}>
+                    退出队伍
+                  </button>
+                )}
+              </div>
+              <div className="recruitment-action-tools">
+                <button className="link-button" disabled={action.busy} onClick={() => void action.run(share)}>
+                  <Icon name="share" size={17} />
                   分享
                 </button>
                 {session && (
@@ -200,6 +204,7 @@ function TeamView({
                     className="link-button"
                     to={query('/reports/new', { object_type: 'RECRUITMENT', object_id: team.id })}
                   >
+                    <Icon name="flag" size={17} />
                     举报招募
                   </Link>
                 )}

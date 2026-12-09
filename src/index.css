@@ -767,6 +767,53 @@ textarea {
 .data-line dd {
   margin: 0;
 }
+.team-facts-with-icons .data-line {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: baseline;
+}
+.team-facts-with-icons dt {
+  position: relative;
+  padding-inline-start: 36px;
+  line-height: 28px;
+}
+.team-fact-icon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
+.recruitment-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.recruitment-action-grid > :is(.primary, .recruitment-action-wide) {
+  grid-column: 1 / -1;
+}
+.recruitment-action-grid > .badge {
+  justify-self: start;
+}
+.recruitment-action-grid > .button:last-child:nth-child(odd of .button:not(.primary, .recruitment-action-wide)) {
+  grid-column: 1 / -1;
+}
+.recruitment-action-tools {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.recruitment-action-grid:not(:empty) + .recruitment-action-tools {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
 .choice-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
