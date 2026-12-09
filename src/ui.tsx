@@ -413,17 +413,29 @@ export function Modal({
   title,
   onClose,
   children,
+  className,
+  onBackdropClick,
 }: {
   title: string
   onClose: () => void
   children: ReactNode
+  className?: string
+  onBackdropClick?: () => void
 }) {
   return (
     <dialog
+      className={className}
       ref={(element) => {
         if (element && !element.open) element.showModal()
       }}
       aria-label={title}
+      onClick={(event) => {
+        if (!onBackdropClick || event.target !== event.currentTarget) return
+        const { left, top, right, bottom } = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
+          onBackdropClick()
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault()
         onClose()

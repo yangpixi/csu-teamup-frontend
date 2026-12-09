@@ -268,7 +268,6 @@ export function MyHome({ me, error, reload }: { me?: Me; error?: Error; reload: 
         {!session ? (
           <Empty
             title="登录后管理我的队伍"
-            text="查看参与记录、草稿和校园身份。"
             action={
               <Link className="button primary" to={loginPath('/me')}>
                 手机号登录

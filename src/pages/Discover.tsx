@@ -4,6 +4,7 @@ import { event, query, student } from '../api'
 import { useAction, useResource } from '../hooks'
 import { categoryOrder, type Category, type Entry, type Me, type Recruitment } from '../model'
 import { Empty, Failure, Field, Header, Icon, Modal, Segments, Skeleton, TeamCard } from '../ui'
+import { locateCity } from '../location'
 
 type Feed = { items: Recruitment[]; next_cursor?: string }
 const feedExitDuration = 120
@@ -25,31 +26,37 @@ export default function Discover({
 }) {
   const [current, setSearch] = useSearchParams()
   const params = active ? current : new URLSearchParams(savedSearch)
-  const [panel, setPanel] = useState<'school' | 'filter'>()
+  const [panel, setPanel] = useState<'location' | 'filter'>()
+  const [locatedCity, setLocatedCity] = useState<Entry | null>()
   const identity = me?.verification.verified ? me.verification.identity : undefined
-  const scope = params.get('scope') || (identity ? 'school' : 'all')
-  const schoolId = params.get('school_id') || undefined
-  const campusId = params.get('campus_id') || undefined
-  const cityId = params.get('city_id') || undefined
+  const requestedScope = params.get('scope')
+  const campusId = identity ? params.get('campus_id') || undefined : undefined
+  const selectedCityId = params.get('city_id') || undefined
   const category = params.get('category') || ''
   const keyword = params.get('q') || ''
   const school = useResource<Entry[]>('/schools')
-  const campus = useResource<Entry[]>(
-    schoolId || identity?.school_id ? '/schools/' + (schoolId || identity?.school_id) + '/campuses' : null,
-  )
+  const campus = useResource<Entry[]>(identity ? '/schools/' + identity.school_id + '/campuses' : null)
   const cities = useResource<Entry[]>('/cities')
   const categories = useResource<Category[]>('/categories')
-  const campusInfo = campus.data?.find((item) => item.id === (campusId || (!schoolId && identity?.campus_id)))
-  const schoolInfo = school.data?.find((item) => item.id === (schoolId || identity?.school_id))
-  const cityInfo = cities.data?.find((item) => item.id === cityId)
+  const campusInfo = campus.data?.find((item) => item.id === campusId)
+  const schoolInfo = school.data?.find((item) => item.id === identity?.school_id)
+  const cityId = selectedCityId || locatedCity?.id || identity?.city_id
+  const cityInfo = locatedCity?.id === cityId ? locatedCity : cities.data?.find((item) => item.id === cityId)
+  const defaultScope = selectedCityId && !requestedScope ? 'city' : 'all'
+  const scope = requestedScope === 'school' && identity ? 'school'
+    : requestedScope === 'city' && cityId ? 'city'
+      : defaultScope
+  const useLocation = !requestedScope && !selectedCityId
+  const preferredCity = useLocation ? locatedCity : null
   const choices = categoryOrder.flatMap((code) =>
     (categories.data || []).filter((item) => item.code === code && item.enabled),
   )
   const feedScope = query('/recruitments', {
     scope,
-    school_id: scope === 'school' ? schoolId : undefined,
-    campus_id: scope === 'school' ? campusId : undefined,
-    city_id: scope === 'city' ? cityId || campusInfo?.city_id : undefined,
+    school_id: scope === 'school' ? identity?.school_id : undefined,
+    campus_id: scope === 'school' ? campusInfo?.id : undefined,
+    city_id: scope === 'city' ? cityId : undefined,
+    preferred_city_id: preferredCity?.id,
     q: keyword,
     ...Object.fromEntries(filters.map((key) => [key, params.get(key) || undefined])),
   })
@@ -57,6 +64,19 @@ export default function Discover({
   useEffect(() => {
     if (active) event('discovery_view')
   }, [active])
+  useEffect(() => {
+    if (!active || !useLocation) return
+    let subscribed = true
+    const showAll = window.setTimeout(() => setLocatedCity((city) => city ?? null), 8000)
+    void locateCity().then((city) => {
+      window.clearTimeout(showAll)
+      if (subscribed) setLocatedCity(city ?? null)
+    })
+    return () => {
+      subscribed = false
+      window.clearTimeout(showAll)
+    }
+  }, [active, useLocation])
 
   function update(values: Record<string, string>) {
     const next = new URLSearchParams(params)
@@ -83,11 +103,10 @@ export default function Discover({
             </Link>
           }
           subtitle={
-            <button className="link-button school-picker" onClick={() => setPanel('school')}>
+            <button className="link-button school-picker" onClick={() => setPanel('location')}>
               <Icon name="pin" size={16} />
-              {[schoolInfo?.name, campusInfo?.name, !schoolInfo && cityInfo?.name]
-                .filter(Boolean)
-                .join(' · ') || '选择学校 / 城市'}
+              {(scope === 'school' ? [schoolInfo?.name, campusInfo?.name].filter(Boolean).join(' · ')
+                : scope === 'city' ? cityInfo?.name : preferredCity?.name) || '选择浏览地区'}
               <Icon name="down" size={14} />
             </button>
           }
@@ -95,9 +114,12 @@ export default function Discover({
       </div>
       <div className="discover-top discover-controls">
         <Segments
-          options={scopes}
+          options={identity ? scopes : scopes.filter(([value]) => value !== 'school')}
           value={scope}
-          onChange={(value) => update({ scope: value })}
+          onChange={(value) => {
+            if (value === 'city' && !cityId) setPanel('location')
+            else update({ scope: value, city_id: value === 'city' ? cityId || '' : '' })
+          }}
           label="浏览范围"
         />
         <form
@@ -140,45 +162,53 @@ export default function Discover({
         <div className="toolbar">
           <h2>{scope === 'school' ? '本校正在招募' : scope === 'city' ? '本市正在招募' : '正在招募'}</h2>
           <div className="inline">
-            <small>最新</small>
+            {preferredCity && <small>同城优先</small>}
             <button type="button" className="link-button" onClick={() => setPanel('filter')}>
               <Icon name="filter" size={17} />
               筛选{filters.some((key) => params.has(key)) && ' · 已启用'}
             </button>
           </div>
         </div>
-        {!identity && scope !== 'all' && (
+        {!identity && requestedScope === 'school' && (
           <p className="banner">
-            {(scope === 'school' && !schoolInfo) || (scope === 'city' && !cityId && !campusInfo)
-              ? '选择学校或城市后可缩小范围。'
-              : ''}{' '}
-            当前可浏览公开招募，完成校园认证后可按身份查看校内或本市招募。
+            完成校园认证后即可查看本校招募。
           </p>
         )}
-        <DiscoverFeed
-          key={feedScope + ':' + !!identity}
-          path={feedPath}
-          clear={() =>
-            update({ q: '', category: '', ...Object.fromEntries(filters.map((key) => [key, ''])) })
-          }
-        />
+        {useLocation && locatedCity === undefined ? <Skeleton /> : (
+          <DiscoverFeed
+            key={feedScope + ':' + (identity?.school_id || '')}
+            path={feedPath}
+            clear={() =>
+              update({ q: '', category: '', ...Object.fromEntries(filters.map((key) => [key, ''])) })
+            }
+          />
+        )}
       </main>
-      {active && panel === 'school' && (
-        <Modal title="选择学校和城市" onClose={() => setPanel(undefined)}>
-          <SchoolChoice
-            initial={{ school_id: schoolId || '', campus_id: campusId || '', city_id: cityId || '' }}
-            onPick={(next) => {
-              update({
-                ...next,
-                scope: next.school_id ? 'school' : next.city_id ? 'city' : identity ? 'school' : 'all',
-              })
+      {active && panel === 'location' && (
+        <Modal title="选择浏览地区" onClose={() => setPanel(undefined)}>
+          <LocationChoice
+            cities={cities}
+            campuses={campus}
+            schoolName={identity ? schoolInfo?.name || '本校' : undefined}
+            scope={scope}
+            campusId={campusId}
+            cityId={cityId}
+            onPick={(nextScope, id) => {
+              update({ scope: nextScope, school_id: '', campus_id: nextScope === 'school' ? id : '', city_id: nextScope === 'city' ? id : '' })
               setPanel(undefined)
             }}
           />
         </Modal>
       )}
       {active && panel === 'filter' && (
-        <Modal title="筛选招募" onClose={() => setPanel(undefined)}>
+        <Modal
+          title="筛选招募"
+          className="discover-filter-sheet"
+          onClose={() => setPanel(undefined)}
+          onBackdropClick={() => {
+            if (window.matchMedia('(width < 720px)').matches) setPanel(undefined)
+          }}
+        >
           <form
             className="form-grid"
             onSubmit={(e) => {
@@ -410,41 +440,53 @@ export function SchoolFields({
   )
 }
 
-function SchoolChoice({
-  initial,
+function LocationChoice({
+  cities,
+  campuses,
+  schoolName,
+  scope,
+  campusId,
+  cityId,
   onPick,
 }: {
-  initial: { school_id: string; campus_id: string; city_id: string }
-  onPick: (value: typeof initial) => void
+  cities: ReturnType<typeof useResource<Entry[]>>
+  campuses: ReturnType<typeof useResource<Entry[]>>
+  schoolName?: string
+  scope: string
+  campusId?: string
+  cityId?: string
+  onPick: (scope: string, id: string) => void
 }) {
-  const [choice, setChoice] = useState(initial)
-  const cities = useResource<Entry[]>('/cities')
+  const initial = scope === 'city' && cityId ? 'city:' + cityId
+    : scope === 'school' ? 'school:' + (campusId || '') : 'all:'
   return (
-    <div className="form-grid">
-      <SchoolFields
-        schoolId={choice.school_id}
-        campusId={choice.campus_id}
-        onSchool={(school_id) => setChoice({ school_id, campus_id: '', city_id: '' })}
-        onCampus={(campus_id) => setChoice({ ...choice, campus_id, city_id: '' })}
-      />
-      <Field label="按城市浏览">
-        <select
-          value={choice.city_id}
-          onChange={(e) => setChoice({ school_id: '', campus_id: '', city_id: e.target.value })}
-        >
-          <option value="">请选择城市</option>
-          {(cities.data || []).map((city) => (
-            <option key={city.id} value={city.id}>
-              {city.name}
-            </option>
-          ))}
+    <form className="form-grid" onSubmit={(e) => {
+      e.preventDefault()
+      const value = String(new FormData(e.currentTarget).get('location'))
+      const [scope, id] = value.split(':')
+      onPick(scope, id)
+    }}>
+      <Field label="浏览地区">
+        <select name="location" defaultValue={initial}>
+          <option value="all:">全部地区</option>
+          {schoolName && (
+            <optgroup label={schoolName}>
+              <option value="school:">全部校区</option>
+              {campuses.data?.map((campus) => (
+                <option key={campus.id} value={'school:' + campus.id}>{campus.name}</option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label="城市">
+            {cities.data?.map((city) => (
+              <option key={city.id} value={'city:' + city.id}>{city.name}</option>
+            ))}
+          </optgroup>
         </select>
       </Field>
       <Failure error={cities.error} retry={cities.reload} />
-      <p className="muted">这里只修改浏览范围，校园身份以认证信息为准。</p>
-      <button type="button" className="button primary" onClick={() => onPick(choice)}>
-        应用范围
-      </button>
-    </div>
+      <Failure error={campuses.error} retry={campuses.reload} />
+      <button className="button primary">应用范围</button>
+    </form>
   )
 }
