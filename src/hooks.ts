@@ -13,13 +13,26 @@ export function usePageTransition<T extends HTMLElement>(pathname: string) {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
     if (preference.matches) return
 
-    const animation = page.current?.animate([{ opacity: 0.55 }, { opacity: 1 }], {
-      duration: 180,
-      easing: 'ease-out',
-    })
-    if (!animation) return
+    const root = page.current
+    // 固定在视口上的操作栏不能跟着位移，否则过渡期间会跳到页面底部；
+    // 只让常规内容轻微上移，整页连同固定栏一起淡入。
+    const content = Array.from(root?.children ?? []).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && !child.classList.contains('bottom-actions'),
+    )
+    const timing: KeyframeAnimationOptions = {
+      duration: 220,
+      easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+    }
+    const animations = [
+      root?.animate([{ opacity: 0.7 }, { opacity: 1 }], timing),
+      ...content.map((child) =>
+        child.animate([{ transform: 'translateY(5px)' }, { transform: 'translateY(0)' }], timing),
+      ),
+    ].filter((animation): animation is Animation => Boolean(animation))
 
-    const stop = () => animation.cancel()
+    if (!animations.length) return
+    const stop = () => animations.forEach((animation) => animation.cancel())
     preference.addEventListener('change', stop)
     return () => {
       stop()

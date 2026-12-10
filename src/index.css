@@ -214,6 +214,32 @@ button.danger {
 .block {
   width: 100%;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  button.action,
+  .link-button,
+  .icon-button,
+  .bottom-nav a,
+  .segments button,
+  .choice-grid button,
+  .search-box,
+  .team-card,
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease,
+      box-shadow 160ms ease;
+  }
+  .button:active,
+  button.action:active,
+  .segments button:active,
+  .choice-grid button:active {
+    transform: translateY(1px);
+  }
+}
 .bottom-nav,
 .bottom-actions {
   position: fixed;
@@ -230,9 +256,20 @@ button.danger {
 }
 .student-brand,
 .student-publish.button,
-.discover-search-submit.button,
-.student-navigation-secondary {
+.discover-search-submit.button {
   display: none;
+}
+@media (width < 900px) {
+  .student-navigation {
+    transition:
+      opacity 160ms ease,
+      visibility 160ms;
+  }
+  .student-navigation-secondary {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 .bottom-nav a {
   position: relative;
@@ -500,7 +537,7 @@ button.danger {
   width: 50%;
 }
 .discover-feed {
-  --feed-exit-duration: 120ms;
+  --feed-exit-duration: 140ms;
   position: relative;
 }
 .discover-feed-exit {
@@ -515,7 +552,7 @@ button.danger {
   }
   .discover-feed-results,
   .discover-feed-loading {
-    animation: discover-feed-in 180ms ease-out;
+    animation: discover-feed-in 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
   }
   .discover-feed-loading .skeleton i {
     animation: discover-feed-pulse 900ms ease-in-out infinite alternate;
@@ -528,6 +565,7 @@ button.danger {
   @keyframes discover-feed-in {
     from {
       opacity: 0;
+      transform: translateY(5px);
     }
   }
   @keyframes discover-feed-pulse {
@@ -546,6 +584,7 @@ button.danger {
   margin-bottom: 0;
 }
 .field > span,
+.field > label,
 legend {
   font-weight: 650;
   font-size: 0.9rem;
@@ -592,6 +631,51 @@ textarea {
 }
 .field-error {
   font-size: 0.83rem;
+}
+.field-success {
+  color: var(--green);
+  font-size: 0.83rem;
+}
+.password-field {
+  position: relative;
+}
+.password-field input:not([type='checkbox']):not([type='radio']) {
+  padding-right: 48px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+}
+.password-toggle:hover {
+  color: var(--blue-dark);
+}
+.contact-code-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.contact-code-row input:not([type='checkbox']):not([type='radio']) {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.contact-code-row .button {
+  flex: none;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+.login-form {
+  margin-top: 20px;
 }
 .columns {
   display: grid;
@@ -853,14 +937,31 @@ dialog::backdrop {
   dialog[open]::backdrop {
     animation: backdrop-enter 180ms ease-out;
   }
+  dialog[data-closing] {
+    animation: dialog-exit 160ms ease-in both;
+  }
+  dialog[data-closing]::backdrop {
+    animation: backdrop-exit 160ms ease-in both;
+  }
   @keyframes dialog-enter {
     from {
       opacity: 0;
       transform: translateY(8px);
     }
   }
+  @keyframes dialog-exit {
+    to {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
   @keyframes backdrop-enter {
     from {
+      opacity: 0;
+    }
+  }
+  @keyframes backdrop-exit {
+    to {
       opacity: 0;
     }
   }
@@ -887,8 +988,17 @@ dialog > .panel {
   dialog.discover-filter-sheet[open] {
     animation: discover-filter-sheet-enter 220ms ease-out;
   }
+  dialog.discover-filter-sheet[data-closing] {
+    animation: discover-filter-sheet-exit 160ms ease-in both;
+  }
   @keyframes discover-filter-sheet-enter {
     from {
+      transform: translateY(-100%);
+    }
+  }
+  @keyframes discover-filter-sheet-exit {
+    to {
+      opacity: 0;
       transform: translateY(-100%);
     }
   }
@@ -1217,5 +1327,15 @@ dialog > .panel {
 @media (min-width: 1280px) {
   .discover-page :is(.discover-feed-results, .discover-feed-loading > .stack) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

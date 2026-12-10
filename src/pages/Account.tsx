@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { ApiError, query, student } from '../api'
 import { useAction, useResource, useSession } from '../hooks'
@@ -8,10 +8,12 @@ import {
   Failure,
   Field,
   Header,
+  Icon,
   ImageUpload,
   Modal,
   Section,
   SecureImage,
+  Segments,
   Skeleton,
   When,
 } from '../ui'
@@ -19,11 +21,14 @@ import { safePath } from '../navigation'
 import { SchoolFields } from './Discover'
 
 type Channel = 'phone' | 'email'
+type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'error'
 type Proof = { contact: string; code: string; challenge_id: string }
 const blankProof: Proof = { contact: '', code: '', challenge_id: '' }
 const validPhone = (value: string) => /^1[3-9]\d{9}$/.test(value.replace(/^\+86/, ''))
 const validEmail = (value: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254
+const validUsername = (value: string) => /^[A-Za-z][A-Za-z0-9_]{2,19}$/.test(value)
+const validPassword = (value: string) => value.length >= 8 && value.length <= 72
 const validContact = (channel: Channel, value: string) =>
   channel === 'email' ? validEmail(value) : validPhone(value)
 const validProof = (channel: Channel, value: Proof) =>
@@ -35,16 +40,19 @@ function ChallengeFields({
   proof,
   onChange,
   label,
+  sendInline = false,
 }: {
   channel: Channel
   purpose: string
   proof: Proof
   onChange: (value: Proof) => void
   label?: string
+  sendInline?: boolean
 }) {
   const [expires, setExpires] = useState(0)
   const [remaining, setRemaining] = useState(0)
   const action = useAction()
+  const id = useId()
   useEffect(() => {
     if (!expires) return
     const tick = () => setRemaining(Math.max(0, Math.ceil((expires - Date.now()) / 1000)))
@@ -57,20 +65,62 @@ function ChallengeFields({
   }
   const email = channel === 'email'
   const contactKey = email ? 'email' : 'phone'
+  const contactLabel = label || (email ? '邮箱' : '手机号')
+  const contactInput = (
+    <input
+      id={sendInline ? id : undefined}
+      type={email ? 'email' : 'tel'}
+      autoComplete={email ? 'email' : 'tel-national'}
+      disabled={action.busy}
+      inputMode={email ? 'email' : 'tel'}
+      maxLength={email ? 254 : 14}
+      value={proof.contact}
+      onChange={(event) => onChange({ ...blankProof, contact: event.target.value.trim() })}
+      placeholder={email ? 'name@example.com' : '+86'}
+    />
+  )
+  const sendButton = (
+    <button
+      type="button"
+      className="button"
+      disabled={!validContact(channel, proof.contact) || remaining > 0 || action.busy}
+      onClick={() =>
+        void action.run(async () => {
+          try {
+            const result = await student.getJson<{ challenge_id: string; resend_after: number }>(
+              email ? '/auth/email-challenges' : '/auth/sms-challenges',
+              { method: 'POST', body: { purpose, [contactKey]: proof.contact } },
+            )
+            onChange({ ...proof, code: '', challenge_id: result.challenge_id })
+            start(result.resend_after || 60)
+          } catch (error) {
+            if (error instanceof ApiError && error.retryAfter) start(error.retryAfter)
+            throw error
+          }
+        })
+      }
+    >
+      {remaining ? remaining + ' 秒后可重发' : action.busy ? '发送中…' : '获取验证码'}
+    </button>
+  )
   return (
     <div className="form-grid">
-      <Field label={label || (email ? '邮箱' : '手机号')} required>
-        <input
-          type={email ? 'email' : 'tel'}
-          autoComplete={email ? 'email' : 'tel-national'}
-          disabled={action.busy}
-          inputMode={email ? 'email' : 'tel'}
-          maxLength={email ? 254 : 14}
-          value={proof.contact}
-          onChange={(event) => onChange({ ...blankProof, contact: event.target.value.trim() })}
-          placeholder={email ? 'name@example.com' : '+86'}
-        />
-      </Field>
+      {sendInline ? (
+        <div className="field">
+          <label htmlFor={id}>
+            {contactLabel}
+            <b aria-hidden="true"> *</b>
+          </label>
+          <div className="contact-code-row">
+            {contactInput}
+            {sendButton}
+          </div>
+        </div>
+      ) : (
+        <Field label={contactLabel} required>
+          {contactInput}
+        </Field>
+      )}
       <Field label={email ? '邮箱验证码' : '短信验证码'} required>
         <input
           type="text"
@@ -82,29 +132,53 @@ function ChallengeFields({
           onChange={(event) => onChange({ ...proof, code: event.target.value.replace(/\D/g, '') })}
         />
       </Field>
-      <button
-        type="button"
-        className="button"
-        disabled={!validContact(channel, proof.contact) || remaining > 0 || action.busy}
-        onClick={() =>
-          void action.run(async () => {
-            try {
-              const result = await student.getJson<{ challenge_id: string; resend_after: number }>(
-                email ? '/auth/email-challenges' : '/auth/sms-challenges',
-                { method: 'POST', body: { purpose, [contactKey]: proof.contact } },
-              )
-              onChange({ ...proof, code: '', challenge_id: result.challenge_id })
-              start(result.resend_after || 60)
-            } catch (error) {
-              if (error instanceof ApiError && error.retryAfter) start(error.retryAfter)
-              throw error
-            }
-          })
-        }
-      >
-        {remaining ? remaining + ' 秒后可重发' : action.busy ? '发送中…' : '获取验证码'}
-      </button>
+      {!sendInline && sendButton}
       <Failure error={action.error} />
+    </div>
+  )
+}
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+  minLength,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete: string
+  minLength?: number
+}) {
+  const [visible, setVisible] = useState(false)
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>
+        {label}
+        <b aria-hidden="true"> *</b>
+      </label>
+      <div className="password-field">
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          minLength={minLength}
+          maxLength={72}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-label={visible ? '隐藏密码' : '显示密码'}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        >
+          <Icon name={visible ? 'eye' : 'eye-off'} size={18} />
+        </button>
+      </div>
     </div>
   )
 }
@@ -114,67 +188,222 @@ export function Login() {
   const returnTo = safePath(params.get('return_to'))
   const session = useSession()
   const navigate = useNavigate()
-  const [channel, setChannel] = useState<Channel>('email')
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [account, setAccount] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [username, setUsername] = useState('')
+  const [usernameLookup, setUsernameLookup] = useState<{ username: string; status: UsernameStatus }>()
   const [proof, setProof] = useState(blankProof)
   const [agreed, setAgreed] = useState(false)
   const [reading, setReading] = useState(false)
   const action = useAction()
+  useEffect(() => {
+    if (mode !== 'register' || !validUsername(username)) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setUsernameLookup({ username, status: 'checking' })
+      void student
+        .getJson<{ available: boolean }>(
+          '/auth/username-availability?username=' + encodeURIComponent(username),
+          { signal: controller.signal },
+        )
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setUsernameLookup({ username, status: result.available ? 'available' : 'taken' })
+          }
+        })
+        .catch((error) => {
+          if (controller.signal.aborted) return
+          setUsernameLookup({
+            username,
+            status: error instanceof ApiError && error.code === 'invalid_username' ? 'invalid' : 'error',
+          })
+        })
+    }, 400)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [mode, username])
+  const usernameStatus: UsernameStatus =
+    mode !== 'register' || !username
+      ? 'idle'
+      : !validUsername(username)
+        ? 'invalid'
+        : usernameLookup?.username === username
+          ? usernameLookup.status
+          : 'checking'
   if (session) return <Navigate to={returnTo} replace />
-  const switchChannel = () => {
-    setChannel(channel === 'email' ? 'phone' : 'email')
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next)
+    setAccount('')
+    setPassword('')
+    setConfirmation('')
+    setUsername('')
+    setUsernameLookup(undefined)
     setProof(blankProof)
+    setAgreed(false)
     action.clear()
   }
+  const submit = () => {
+    void action.run(async () => {
+      if (mode === 'register' && password !== confirmation) throw new Error('两次输入的密码不一致')
+      try {
+        const result = await student.login(
+          mode === 'register' ? '/auth/register' : '/auth/login',
+          mode === 'register'
+            ? {
+                email: proof.contact,
+                code: proof.code,
+                challenge_id: proof.challenge_id,
+                username,
+                password,
+                agreement_version: 'v1',
+                return_to: returnTo,
+              }
+            : { account: account.trim(), password, return_to: returnTo },
+        )
+        navigate(safePath(result.return_to || returnTo), { replace: true })
+      } catch (error) {
+        if (mode === 'register' && error instanceof ApiError && error.code === 'username_unavailable') {
+          setUsernameLookup({ username, status: 'taken' })
+        }
+        throw error
+      }
+    })
+  }
+  const loginReady = account.trim().length > 0 && password.length > 0
+  const registerReady =
+    validProof('email', proof) &&
+    (usernameStatus === 'available' || usernameStatus === 'error') &&
+    validPassword(password) &&
+    password === confirmation &&
+    agreed
   return (
     <>
-      <Header title={channel === 'email' ? '邮箱登录' : '手机号登录'} back="/" />
+      <Header title={mode === 'login' ? '登录' : '注册'} back="/" />
       <main className="page stack login-page">
         <Section>
+          <Segments
+            label="登录或注册"
+            value={mode}
+            onChange={(value) => switchMode(value === 'register' ? 'register' : 'login')}
+            options={[
+              ['login', '登录'],
+              ['register', '注册'],
+            ]}
+          />
           <form
-            className="form-grid"
+            className="form-grid login-form"
             onSubmit={(event) => {
               event.preventDefault()
-              void action.run(async () => {
-                const result = await student.login(
-                  channel === 'email' ? '/auth/email-login' : '/auth/sms-login',
-                  channel === 'email'
-                    ? {
-                        email: proof.contact,
-                        code: proof.code,
-                        challenge_id: proof.challenge_id,
-                        agreement_version: 'v1',
-                        return_to: returnTo,
-                      }
-                    : {
-                        phone: proof.contact,
-                        code: proof.code,
-                        challenge_id: proof.challenge_id,
-                        agreement_version: 'v1',
-                        return_to: returnTo,
-                      },
-                )
-                navigate(safePath(result.return_to || returnTo), { replace: true })
-              })
+              submit()
             }}
           >
-            <ChallengeFields key={channel} channel={channel} purpose="login" proof={proof} onChange={setProof} />
-            <label className="check-label">
-              <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-              我已阅读并同意账号与隐私说明
-            </label>
-            <button className="link-button accent" type="button" onClick={() => setReading(true)}>
-              阅读账号与隐私说明
-            </button>
+            {mode === 'login' ? (
+              <>
+                <Field label="用户名或邮箱" required>
+                  <input
+                    autoComplete="username"
+                    maxLength={254}
+                    value={account}
+                    onChange={(event) => setAccount(event.target.value)}
+                    placeholder="用户名或邮箱"
+                  />
+                </Field>
+                <PasswordField
+                  label="密码"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="current-password"
+                />
+              </>
+            ) : (
+              <>
+                <ChallengeFields
+                  channel="email"
+                  purpose="register"
+                  proof={proof}
+                  onChange={setProof}
+                  sendInline
+                />
+                <Field label="用户名" required>
+                  <input
+                    autoComplete="username"
+                    minLength={3}
+                    maxLength={20}
+                    value={username}
+                    onChange={(event) => {
+                      const next = event.target.value.trim()
+                      setUsername(next)
+                      if (usernameLookup && usernameLookup.username !== next) setUsernameLookup(undefined)
+                    }}
+                    placeholder="3–20 位，以字母开头"
+                  />
+                </Field>
+                <small
+                  aria-live="polite"
+                  className={
+                    usernameStatus === 'taken' || usernameStatus === 'invalid'
+                      ? 'field-error'
+                      : usernameStatus === 'available'
+                        ? 'field-success'
+                        : 'muted'
+                  }
+                >
+                  {usernameStatus === 'checking'
+                    ? '正在检查用户名…'
+                    : usernameStatus === 'available'
+                      ? '用户名可用'
+                      : usernameStatus === 'taken'
+                        ? '该用户名已被使用，请换一个'
+                        : usernameStatus === 'invalid'
+                          ? '用户名需为 3–20 位，以字母开头，仅含字母、数字或下划线'
+                          : usernameStatus === 'error'
+                            ? '暂时无法检查用户名，提交时会再次校验'
+                            : '可使用字母、数字和下划线，登录时不区分大小写。'}
+                </small>
+                <PasswordField
+                  label="密码（8–72 位）"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="new-password"
+                  minLength={8}
+                />
+                <PasswordField
+                  label="确认密码"
+                  value={confirmation}
+                  onChange={setConfirmation}
+                  autoComplete="new-password"
+                  minLength={8}
+                />
+                {confirmation.length > 0 && password !== confirmation && (
+                  <small className="field-error">两次输入的密码不一致</small>
+                )}
+                <label className="check-label">
+                  <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+                  我已阅读并同意账号与隐私说明
+                </label>
+                <button className="link-button accent" type="button" onClick={() => setReading(true)}>
+                  阅读账号与隐私说明
+                </button>
+              </>
+            )}
             <Failure error={action.error} />
             <button
               className="button primary"
-              disabled={!agreed || !validProof(channel, proof) || action.busy}
+              disabled={action.busy || (mode === 'login' ? !loginReady : !registerReady)}
             >
-              {action.busy ? '登录中…' : '登录 / 注册'}
+              {action.busy ? (mode === 'login' ? '登录中…' : '注册中…') : mode === 'login' ? '登录' : '注册并登录'}
             </button>
           </form>
-          <button className="link-button" type="button" onClick={switchChannel}>
-            {channel === 'email' ? '使用手机号登录' : '使用邮箱登录'}
+          <button
+            className="link-button"
+            type="button"
+            onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
+          >
+            {mode === 'login' ? '还没有账号？立即注册' : '已有账号？现在去登录'}
           </button>
         </Section>
         <Link className="link-button" to="/account-appeal">
@@ -183,7 +412,7 @@ export function Login() {
         {reading && (
           <Modal title="账号与隐私说明" onClose={() => setReading(false)}>
             <p>
-              邮箱用于验证码登录和安全验证，手机号可在登录后绑定，用于账号找回及安全验证。公开资料展示昵称和已授权展示的校园身份信息。请勿在公开招募填写邮箱、手机号、学号、真实姓名或联系二维码。
+              邮箱用于注册验证、登录和安全验证；用户名和密码用于后续登录，请妥善保管。手机号可在注册后绑定，用于安全验证。公开资料展示昵称和已授权展示的校园身份信息。请勿在公开招募填写邮箱、手机号、学号、真实姓名或联系二维码。
             </p>
             <p>
               校园认证材料用于人工审核。联系方式由发起人设置，仅在具备查看权限的队伍成员中开放。账号设置提供邮箱、手机号的绑定与换绑及注销申请入口。
@@ -518,10 +747,12 @@ function ProfileForm({ profile, reload }: { profile: Profile; reload: () => void
 }
 
 export function Settings({
+  username,
   email,
   phone,
   reload,
 }: {
+  username?: string
   email?: string
   phone?: string
   reload: () => void
@@ -551,6 +782,10 @@ export function Settings({
     <>
       <Header title="账号与隐私" back="/me" />
       <main className="page stack">
+        <Section title="登录账号">
+          <p>{username || '未设置'}</p>
+          <small className="muted">用户名用于登录，可在登录页使用用户名或邮箱。</small>
+        </Section>
         <Section title="登录邮箱">
           <p>{email || '未绑定'}</p>
           <button
@@ -563,7 +798,7 @@ export function Settings({
           >
             {email ? '更换邮箱' : '绑定邮箱'}
           </button>
-          {!email && <p className="muted">绑定邮箱后可用邮箱收取验证码登录，手机号仍可继续使用。</p>}
+          {!email && <p className="muted">绑定邮箱后可用于安全验证，手机号仍可继续使用。</p>}
         </Section>
         <Section title="手机号">
           <p>{phone ? phone.replace(/^\+86/, '').replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : '未绑定'}</p>

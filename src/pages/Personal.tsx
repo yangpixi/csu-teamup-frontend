@@ -128,7 +128,7 @@ export function Messages({
             title="登录后查看消息"
             action={
               <Link className="button primary" to={loginPath('/messages')}>
-                邮箱登录
+                登录 / 注册
               </Link>
             }
           />
@@ -270,7 +270,7 @@ export function MyHome({ me, error, reload }: { me?: Me; error?: Error; reload: 
             title="登录后管理我的队伍"
             action={
               <Link className="button primary" to={loginPath('/me')}>
-                邮箱登录
+                登录 / 注册
               </Link>
             }
           />
@@ -343,7 +343,7 @@ export function MyHome({ me, error, reload }: { me?: Me; error?: Error; reload: 
               <MenuRow
                 icon="lock"
                 label="账号与隐私"
-                hint={me?.account.email ? '邮箱、手机号、注销' : '邮箱未绑定 · 绑定后可用邮箱登录'}
+                hint="用户名、邮箱、手机号、注销"
                 to="/me/settings"
               />
             </Section>

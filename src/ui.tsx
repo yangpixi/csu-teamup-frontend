@@ -38,6 +38,9 @@ const icons: Record<string, string> = {
   flag: 'M5 22V3c6-4 8 4 14 0v11c-6 4-8-4-14 0',
   settings:
     'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10-3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z',
+  'eye-off':
+    'm3 3 18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M9.9 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.5 17.5 0 0 1-3.2 4.1M6.1 6.1A17.5 17.5 0 0 0 2 12s3.5 7 10 7a10.9 10.9 0 0 0 4.1-.8',
   inbox: 'M4 4h16l2 10v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5L4 4Zm-2 10h6l2 3h4l2-3h6',
 }
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -427,9 +430,28 @@ export function Modal({
   className?: string
   onBackdropClick?: () => void
 }) {
+  const [closing, setClosing] = useState(false)
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+  useEffect(() => {
+    if (!closing) return
+    const timer = window.setTimeout(() => close.current(), 160)
+    return () => window.clearTimeout(timer)
+  }, [closing])
+  const requestClose = () => {
+    if (closing) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onClose()
+      return
+    }
+    setClosing(true)
+  }
   return (
     <dialog
       className={className}
+      data-closing={closing || undefined}
       ref={(element) => {
         if (element && !element.open) element.showModal()
       }}
@@ -438,18 +460,18 @@ export function Modal({
         if (!onBackdropClick || event.target !== event.currentTarget) return
         const { left, top, right, bottom } = event.currentTarget.getBoundingClientRect()
         if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
-          onBackdropClick()
+          requestClose()
         }
       }}
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        requestClose()
       }}
     >
       <Section>
         <div className="spread">
           <h2>{title}</h2>
-          <button type="button" className="link-button" onClick={onClose}>
+          <button type="button" className="link-button" onClick={requestClose}>
             关闭
           </button>
         </div>

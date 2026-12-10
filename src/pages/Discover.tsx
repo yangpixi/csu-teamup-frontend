@@ -7,7 +7,7 @@ import { Empty, Failure, Field, Header, Icon, Modal, Segments, Skeleton, TeamCar
 import { locateCity } from '../location'
 
 type Feed = { items: Recruitment[]; next_cursor?: string }
-const feedExitDuration = 120
+const feedExitDuration = 140
 const filters = ['time', 'location_type', 'join_mode', 'include_full']
 const scopes: [string, string][] = [
   ['school', '本校'],

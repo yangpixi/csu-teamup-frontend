@@ -216,6 +216,7 @@ function StudentApp() {
                         element={
                             <RequireStudent>
                                 <Settings
+                                    username={me.data?.account.username}
                                     email={me.data?.account.email}
                                     phone={me.data?.account.phone}
                                     reload={reload}
