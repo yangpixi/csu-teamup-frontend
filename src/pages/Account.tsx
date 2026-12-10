@@ -18,18 +18,25 @@ import {
 import { safePath } from '../navigation'
 import { SchoolFields } from './Discover'
 
-type Proof = { phone: string; code: string; challenge_id: string }
-const blankProof: Proof = { phone: '', code: '', challenge_id: '' }
+type Channel = 'phone' | 'email'
+type Proof = { contact: string; code: string; challenge_id: string }
+const blankProof: Proof = { contact: '', code: '', challenge_id: '' }
 const validPhone = (value: string) => /^1[3-9]\d{9}$/.test(value.replace(/^\+86/, ''))
-const validProof = (value: Proof) =>
-  validPhone(value.phone) && /^\d{6}$/.test(value.code) && Boolean(value.challenge_id)
+const validEmail = (value: string) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254
+const validContact = (channel: Channel, value: string) =>
+  channel === 'email' ? validEmail(value) : validPhone(value)
+const validProof = (channel: Channel, value: Proof) =>
+  validContact(channel, value.contact) && /^\d{6}$/.test(value.code) && Boolean(value.challenge_id)
 
-function SmsFields({
+function ChallengeFields({
+  channel,
   purpose,
   proof,
   onChange,
-  label = '手机号',
+  label,
 }: {
+  channel: Channel
   purpose: string
   proof: Proof
   onChange: (value: Proof) => void
@@ -48,21 +55,23 @@ function SmsFields({
     setRemaining(seconds)
     setExpires(Date.now() + seconds * 1000)
   }
+  const email = channel === 'email'
+  const contactKey = email ? 'email' : 'phone'
   return (
     <div className="form-grid">
-      <Field label={label} required>
+      <Field label={label || (email ? '邮箱' : '手机号')} required>
         <input
-          type="tel"
-          autoComplete="tel-national"
+          type={email ? 'email' : 'tel'}
+          autoComplete={email ? 'email' : 'tel-national'}
           disabled={action.busy}
-          inputMode="tel"
-          maxLength={14}
-          value={proof.phone}
-          onChange={(event) => onChange({ ...blankProof, phone: event.target.value.trim() })}
-          placeholder="+86"
+          inputMode={email ? 'email' : 'tel'}
+          maxLength={email ? 254 : 14}
+          value={proof.contact}
+          onChange={(event) => onChange({ ...blankProof, contact: event.target.value.trim() })}
+          placeholder={email ? 'name@example.com' : '+86'}
         />
       </Field>
-      <Field label="短信验证码" required>
+      <Field label={email ? '邮箱验证码' : '短信验证码'} required>
         <input
           type="text"
           autoComplete="one-time-code"
@@ -76,13 +85,13 @@ function SmsFields({
       <button
         type="button"
         className="button"
-        disabled={!validPhone(proof.phone) || remaining > 0 || action.busy}
+        disabled={!validContact(channel, proof.contact) || remaining > 0 || action.busy}
         onClick={() =>
           void action.run(async () => {
             try {
               const result = await student.getJson<{ challenge_id: string; resend_after: number }>(
-                '/auth/sms-challenges',
-                { method: 'POST', body: { purpose, phone: proof.phone } },
+                email ? '/auth/email-challenges' : '/auth/sms-challenges',
+                { method: 'POST', body: { purpose, [contactKey]: proof.contact } },
               )
               onChange({ ...proof, code: '', challenge_id: result.challenge_id })
               start(result.resend_after || 60)
@@ -105,14 +114,20 @@ export function Login() {
   const returnTo = safePath(params.get('return_to'))
   const session = useSession()
   const navigate = useNavigate()
+  const [channel, setChannel] = useState<Channel>('email')
   const [proof, setProof] = useState(blankProof)
   const [agreed, setAgreed] = useState(false)
   const [reading, setReading] = useState(false)
   const action = useAction()
   if (session) return <Navigate to={returnTo} replace />
+  const switchChannel = () => {
+    setChannel(channel === 'email' ? 'phone' : 'email')
+    setProof(blankProof)
+    action.clear()
+  }
   return (
     <>
-      <Header title="手机号登录" back="/" />
+      <Header title={channel === 'email' ? '邮箱登录' : '手机号登录'} back="/" />
       <main className="page stack login-page">
         <Section>
           <form
@@ -120,16 +135,29 @@ export function Login() {
             onSubmit={(event) => {
               event.preventDefault()
               void action.run(async () => {
-                const result = await student.login('/auth/sms-login', {
-                  ...proof,
-                  agreement_version: 'v1',
-                  return_to: returnTo,
-                })
+                const result = await student.login(
+                  channel === 'email' ? '/auth/email-login' : '/auth/sms-login',
+                  channel === 'email'
+                    ? {
+                        email: proof.contact,
+                        code: proof.code,
+                        challenge_id: proof.challenge_id,
+                        agreement_version: 'v1',
+                        return_to: returnTo,
+                      }
+                    : {
+                        phone: proof.contact,
+                        code: proof.code,
+                        challenge_id: proof.challenge_id,
+                        agreement_version: 'v1',
+                        return_to: returnTo,
+                      },
+                )
                 navigate(safePath(result.return_to || returnTo), { replace: true })
               })
             }}
           >
-            <SmsFields purpose="login" proof={proof} onChange={setProof} />
+            <ChallengeFields key={channel} channel={channel} purpose="login" proof={proof} onChange={setProof} />
             <label className="check-label">
               <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
               我已阅读并同意账号与隐私说明
@@ -138,10 +166,16 @@ export function Login() {
               阅读账号与隐私说明
             </button>
             <Failure error={action.error} />
-            <button className="button primary" disabled={!agreed || !validProof(proof) || action.busy}>
+            <button
+              className="button primary"
+              disabled={!agreed || !validProof(channel, proof) || action.busy}
+            >
               {action.busy ? '登录中…' : '登录 / 注册'}
             </button>
           </form>
+          <button className="link-button" type="button" onClick={switchChannel}>
+            {channel === 'email' ? '使用手机号登录' : '使用邮箱登录'}
+          </button>
         </Section>
         <Link className="link-button" to="/account-appeal">
           账号受限申诉
@@ -149,10 +183,10 @@ export function Login() {
         {reading && (
           <Modal title="账号与隐私说明" onClose={() => setReading(false)}>
             <p>
-              手机号用于验证码登录、账号找回及安全验证。公开资料展示昵称和已授权展示的校园身份信息。请勿在公开招募填写手机号、学号、真实姓名或联系二维码。
+              邮箱用于验证码登录和安全验证，手机号可在登录后绑定，用于账号找回及安全验证。公开资料展示昵称和已授权展示的校园身份信息。请勿在公开招募填写邮箱、手机号、学号、真实姓名或联系二维码。
             </p>
             <p>
-              校园认证材料用于人工审核。联系方式由发起人设置，仅在具备查看权限的队伍成员中开放。账号设置提供换绑和注销申请入口。
+              校园认证材料用于人工审核。联系方式由发起人设置，仅在具备查看权限的队伍成员中开放。账号设置提供邮箱、手机号的绑定与换绑及注销申请入口。
             </p>
           </Modal>
         )}
@@ -483,28 +517,65 @@ function ProfileForm({ profile, reload }: { profile: Profile; reload: () => void
   )
 }
 
-export function Settings({ phone }: { phone?: string }) {
+export function Settings({
+  email,
+  phone,
+  reload,
+}: {
+  email?: string
+  phone?: string
+  reload: () => void
+}) {
   const navigate = useNavigate()
-  const [flow, setFlow] = useState<'change' | 'deletion'>()
+  const [flow, setFlow] = useState<'bind-phone' | 'bind-email' | 'change' | 'change-email' | 'deletion'>()
   const [old, setOld] = useState(blankProof)
   const [next, setNext] = useState(blankProof)
   const [confirmed, setConfirmed] = useState(false)
   const action = useAction()
+  const deletionChannel: Channel = phone ? 'phone' : 'email'
+  const flowChannel: Channel =
+    flow === 'bind-email' || flow === 'change-email' || (flow === 'deletion' && deletionChannel === 'email')
+      ? 'email'
+      : 'phone'
+  const title =
+    flow === 'bind-phone'
+      ? '绑定手机号'
+      : flow === 'bind-email'
+        ? '绑定邮箱'
+        : flow === 'change'
+          ? '更换手机号'
+          : flow === 'change-email'
+            ? '更换邮箱'
+            : '申请注销账号'
   return (
     <>
       <Header title="账号与隐私" back="/me" />
       <main className="page stack">
-        <Section title="手机号">
-          <p>{phone ? phone.replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : '已绑定'}</p>
+        <Section title="登录邮箱">
+          <p>{email || '未绑定'}</p>
           <button
             className="link-button accent"
             onClick={() => {
               setOld(blankProof)
               setNext(blankProof)
-              setFlow('change')
+              setFlow(email ? 'change-email' : 'bind-email')
             }}
           >
-            更换手机号
+            {email ? '更换邮箱' : '绑定邮箱'}
+          </button>
+          {!email && <p className="muted">绑定邮箱后可用邮箱收取验证码登录，手机号仍可继续使用。</p>}
+        </Section>
+        <Section title="手机号">
+          <p>{phone ? phone.replace(/^\+86/, '').replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : '未绑定'}</p>
+          <button
+            className="link-button accent"
+            onClick={() => {
+              setOld(blankProof)
+              setNext(blankProof)
+              setFlow(phone ? 'change' : 'bind-phone')
+            }}
+          >
+            {phone ? '更换手机号' : '绑定手机号'}
           </button>
         </Section>
         <Section title="账号操作">
@@ -536,18 +607,39 @@ export function Settings({ phone }: { phone?: string }) {
           <Failure error={action.error} />
         </Section>
         {flow && (
-          <Modal title={flow === 'change' ? '更换手机号' : '申请注销账号'} onClose={() => setFlow(undefined)}>
+          <Modal title={title} onClose={() => setFlow(undefined)}>
             <div className="form-grid">
-              <SmsFields
+              <ChallengeFields
                 key={flow}
-                purpose={flow === 'change' ? 'change_old' : 'deletion'}
+                channel={flowChannel}
+                purpose={
+                  flow === 'change' || flow === 'change-email'
+                    ? 'change_old'
+                    : flow === 'deletion'
+                      ? 'deletion'
+                      : 'bind'
+                }
                 proof={old}
                 onChange={setOld}
-                label="当前绑定手机号"
+                label={
+                  flow === 'change'
+                    ? '当前绑定手机号'
+                    : flow === 'change-email'
+                      ? '当前登录邮箱'
+                      : flow === 'deletion' && deletionChannel === 'email'
+                      ? '登录邮箱'
+                      : flow === 'bind-email'
+                        ? '邮箱'
+                        : '手机号'
+                }
               />
               {flow === 'change' ? (
-                <SmsFields purpose="change_new" proof={next} onChange={setNext} label="新手机号" />
-              ) : (
+                <ChallengeFields channel="phone" purpose="change_new" proof={next} onChange={setNext} label="新手机号" />
+              ) : null}
+              {flow === 'change-email' ? (
+                <ChallengeFields channel="email" purpose="change_new" proof={next} onChange={setNext} label="新邮箱" />
+              ) : null}
+              {flow === 'deletion' ? (
                 <label className="check-label">
                   <input
                     type="checkbox"
@@ -556,25 +648,76 @@ export function Settings({ phone }: { phone?: string }) {
                   />
                   确认注销，提交后账号将立即冻结并进入清理流程
                 </label>
-              )}
+              ) : null}
               <Failure error={action.error} />
               <button
-                className={'button ' + (flow === 'change' ? 'primary' : 'danger')}
+                className={'button ' + (flow === 'deletion' ? 'danger' : 'primary')}
                 disabled={
-                  !validProof(old) || (flow === 'change' ? !validProof(next) : !confirmed) || action.busy
+                  !validProof(flowChannel, old) ||
+                  (flow === 'change'
+                    ? !validProof('phone', next)
+                    : flow === 'change-email'
+                      ? !validProof('email', next)
+                      : flow === 'deletion' && !confirmed) ||
+                  action.busy
                 }
                 onClick={() =>
                   void action.run(async () => {
-                    await student.getJson(flow === 'change' ? '/me/phone-change' : '/me/deletion-request', {
-                      method: 'POST',
-                      body: flow === 'change' ? { old, new: next } : { ...old, confirmed },
-                    })
+                    if (flow === 'bind-email') {
+                      await student.getJson('/me/email-bind', {
+                        method: 'POST',
+                        body: { email: old.contact, code: old.code, challenge_id: old.challenge_id },
+                      })
+                      setFlow(undefined)
+                      reload()
+                      return
+                    }
+                    if (flow === 'bind-phone') {
+                      await student.getJson('/me/phone-bind', {
+                        method: 'POST',
+                        body: { phone: old.contact, code: old.code, challenge_id: old.challenge_id },
+                      })
+                      setFlow(undefined)
+                      reload()
+                      return
+                    }
+                    if (flow === 'change-email') {
+                      await student.getJson('/me/email-change', {
+                        method: 'POST',
+                        body: {
+                          old: { email: old.contact, code: old.code, challenge_id: old.challenge_id },
+                          new: { email: next.contact, code: next.code, challenge_id: next.challenge_id },
+                        },
+                      })
+                      student.set(null)
+                      navigate('/login', { replace: true })
+                      return
+                    }
+                    await student.getJson(
+                      flow === 'change' ? '/me/phone-change' : '/me/deletion-request',
+                      {
+                        method: 'POST',
+                        body:
+                          flow === 'change'
+                            ? {
+                                old: { phone: old.contact, code: old.code, challenge_id: old.challenge_id },
+                                new: { phone: next.contact, code: next.code, challenge_id: next.challenge_id },
+                              }
+                            : deletionChannel === 'email'
+                              ? { email: old.contact, code: old.code, challenge_id: old.challenge_id, confirmed }
+                              : { phone: old.contact, code: old.code, challenge_id: old.challenge_id, confirmed },
+                      },
+                    )
                     student.set(null)
                     navigate(flow === 'change' ? '/login' : '/', { replace: true })
                   })
                 }
               >
-                {flow === 'change' ? '确认换绑' : '确认注销'}
+                {flow === 'deletion'
+                  ? '确认注销'
+                  : flow === 'change' || flow === 'change-email'
+                    ? '确认换绑'
+                    : '确认绑定'}
               </button>
             </div>
           </Modal>
@@ -613,10 +756,12 @@ export function Help() {
 
 type Appeal = { id: string; status: string; resolution?: string; message?: string }
 export function AccountAppeal() {
+  const [channel, setChannel] = useState<Channel>('email')
   const [proof, setProof] = useState(blankProof)
   const [statusMode, setStatusMode] = useState(false)
   const [result, setResult] = useState<Appeal>()
   const action = useAction()
+  const contactKey = channel === 'email' ? 'email' : 'phone'
   return (
     <>
       <Header title="账号受限申诉" back="/login" />
@@ -639,16 +784,31 @@ export function AccountAppeal() {
               const data = new FormData(event.currentTarget)
               void action.run(async () => {
                 const id = String(data.get('id') || '')
+                const identity = { [contactKey]: proof.contact, code: proof.code, challenge_id: proof.challenge_id }
                 const response = await student.getJson<Appeal>(
                   '/auth/account-appeals' + (statusMode ? '/' + id + '/status' : ''),
-                  { method: 'POST', body: statusMode ? proof : { ...proof, message: data.get('message') } },
+                  {
+                    method: 'POST',
+                    body: statusMode ? identity : { ...identity, message: data.get('message') },
+                  },
                 )
                 setResult(response)
                 setProof(blankProof)
               })
             }}
           >
-            <SmsFields purpose="appeal" proof={proof} onChange={setProof} />
+            <ChallengeFields key={channel} channel={channel} purpose="appeal" proof={proof} onChange={setProof} />
+            <button
+              className="link-button"
+              type="button"
+              onClick={() => {
+                setChannel(channel === 'email' ? 'phone' : 'email')
+                setProof(blankProof)
+                action.clear()
+              }}
+            >
+              {channel === 'email' ? '使用手机号申诉' : '使用邮箱申诉'}
+            </button>
             {statusMode ? (
               <Field label="申诉编号" required>
                 <input name="id" inputMode="numeric" pattern="[0-9]+" required />
@@ -659,7 +819,7 @@ export function AccountAppeal() {
               </Field>
             )}
             <Failure error={action.error} />
-            <button className="button primary" disabled={!validProof(proof) || action.busy}>
+            <button className="button primary" disabled={!validProof(channel, proof) || action.busy}>
               {statusMode ? '查询进度' : '提交申诉'}
             </button>
           </form>

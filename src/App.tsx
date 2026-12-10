@@ -215,7 +215,11 @@ function StudentApp() {
                         path="/me/settings"
                         element={
                             <RequireStudent>
-                                <Settings phone={me.data?.account.phone}/>
+                                <Settings
+                                    email={me.data?.account.email}
+                                    phone={me.data?.account.phone}
+                                    reload={reload}
+                                />
                             </RequireStudent>
                         }
                     />

@@ -56,6 +56,7 @@ export type Profile = {
   school_id?: string
   campus_id?: string
   verified?: boolean
+  email?: string
   phone?: string
 }
 export type VerificationRequest = {

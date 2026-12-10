@@ -97,7 +97,8 @@ export function useAction() {
       setBusy(false)
     }
   }
-  return { run, busy, error }
+  const clear = () => setError(undefined)
+  return { run, busy, error, clear }
 }
 
 export function useCommand(api: Api = student) {

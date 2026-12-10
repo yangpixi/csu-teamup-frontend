@@ -428,6 +428,7 @@ const listConfig: Record<
     fields: [
       ['id', '用户编号'],
       ['nickname', '昵称'],
+      ['email', '脱敏邮箱'],
       ['phone', '脱敏手机号'],
       ['verified', '校园认证'],
       ['status', '账号状态'],
@@ -507,6 +508,7 @@ const labels: Record<string, string> = {
   RECRUITMENT: '招募',
   VERIFICATION: '校园认证',
   PHONE_CHANGE: '手机号换绑',
+  PHONE_BIND: '手机号绑定',
   USER: '用户',
   CONTACT: '联系入口',
   FRAUD: '虚假信息',
