@@ -1,0 +1,226 @@
+export type Entry = { id: string; name: string; city_id?: string; school_id?: string; enabled?: boolean }
+export type Category = { code: string; name: string; enabled: boolean }
+export const categoryOrder = ['COMPETITION', 'SPORT', 'INTEREST', 'GAME', 'STUDY', 'OTHER']
+export const categoryNames: Record<string, string> = {
+  COMPETITION: '竞赛',
+  SPORT: '运动',
+  INTEREST: '兴趣',
+  GAME: '游戏',
+  STUDY: '学习',
+  OTHER: '其他',
+}
+export const statusNames: Record<string, string> = {
+  OPEN: '招募中',
+  PAUSED: '已暂停',
+  CLOSED: '已关闭',
+  FULL: '已招满',
+  EXPIRED: '已过期',
+  HIDDEN: '已下架',
+  ACTIVE: '进行中',
+  ENDED: '已结束',
+  CANCELLED: '已取消',
+  UNVERIFIED: '未认证',
+  PENDING: '待处理',
+  APPROVED: '校园身份已审核',
+  REJECTED: '未通过',
+  REVOKED: '已撤销',
+  WITHDRAWN: '已撤回',
+  ACCEPTED: '已通过',
+  INVALIDATED: '已失效',
+  IN_REVIEW: '处理中',
+  RESOLVED: '已处理',
+  DISMISSED: '不成立',
+}
+export const visibilityNames: Record<string, string> = {
+  SCHOOL: '本校可见',
+  CITY: '本市可见',
+  PUBLIC: '所有人可见',
+}
+export const feeNames: Record<string, string> = { FREE: '免费', AA: 'AA', OTHER: '其他' }
+export const contactNames: Record<string, string> = {
+  WECHAT: '微信号',
+  QQ: 'QQ 号',
+  QQ_GROUP: 'QQ群号',
+  WECHAT_QR: '微信二维码',
+  QQ_QR: 'QQ 二维码',
+}
+
+export type Profile = {
+  id: string
+  username?: string
+  nickname: string
+  avatar_id?: string
+  bio?: string
+  interests?: string[] | null
+  skills?: string[] | null
+  school?: string
+  school_id?: string
+  campus_id?: string
+  verified?: boolean
+  email?: string
+  phone?: string
+}
+export type VerificationRequest = {
+  id: string
+  school_id: string
+  campus_id: string
+  status: string
+  version: number
+  reason?: string
+  created_at: string
+  review_by?: string
+}
+export type Verification = {
+  status: string
+  verified: boolean
+  requests: VerificationRequest[] | null
+  identity?: { school_id: string; campus_id: string; city_id: string; valid_until: string }
+}
+export type Me = {
+  account: Profile
+  verification: Verification
+  owned_count: number
+  joined_count: number
+  pending_applications: number
+  pending_transfers: number
+}
+export type Contact = { type: string; value?: string; asset_id?: string; note?: string }
+export type RecruitInput = {
+  category: string
+  title: string
+  description: string
+  requirements: string
+  time_type: string
+  time_note: string
+  start_at: string | null
+  end_at: string | null
+  deadline?: string
+  location_type: string
+  location: string
+  capacity: number
+  external_count: number
+  visibility: string
+  join_mode: string
+  fee_type: string
+  fee_note: string
+  tags: string[]
+  asset_ids: string[]
+  extra: Record<string, string>
+  contacts: Contact[]
+}
+export type Recruitment = Omit<RecruitInput, 'contacts'> & {
+  id: string
+  version: number
+  status: string
+  published_at: string
+  owner: Profile
+  school_name: string
+  campus_name: string
+  confirmed_count: number
+  remaining_count: number
+  activity_status: string
+  recruit_status: string
+  activity_reason?: string
+  capabilities: {
+    can_apply: boolean
+    can_join: boolean
+    can_view_contacts: boolean
+    can_manage: boolean
+    can_edit: boolean
+    can_decide_applications: boolean
+    can_leave: boolean
+    can_resume: boolean
+    reason?: string
+  }
+}
+export type Draft = { id: string; version: number; updated_at: string; payload: Partial<RecruitInput> }
+export type Application = {
+  id: string
+  recruitment_id: string
+  status: string
+  message: string
+  reason?: string
+  created_at: string
+  applicant?: Profile
+}
+export type Member = { user_id: string; role: string; profile: Profile; left_at?: string }
+export type Notification = {
+  id: string
+  type: string
+  reference_id: string
+  recruitment_id?: string
+  action_pending: boolean
+  read_at?: string
+  created_at: string
+}
+
+export type ChatConversation = {
+  id: string
+  recruitment_id: string
+  recruitment_title: string
+  initiated_by: string
+  last_message_id?: string
+  last_message_preview?: string
+  last_message_at?: string
+  created_at: string
+  updated_at: string
+  peer: Profile
+  my_last_read_message_id?: string
+  peer_last_read_message_id?: string
+  unread_count: number
+}
+export type ChatMessage = {
+  id: string
+  conversation_id: string
+  sender_id: string
+  client_id?: string
+  kind: string
+  body: string
+  created_at: string
+}
+export type ChatMessagePage = { items: ChatMessage[]; has_more: boolean }
+export type ChatUnread = { messages: number; conversations: number }
+
+const dateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const fullDateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+const clock = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+export function clockLabel(value?: string | null) {
+  if (!value || value.startsWith('0001-') || Number.isNaN(Date.parse(value))) return ''
+  return clock.format(new Date(value))
+}
+export function dateLabel(value?: string | null, full = false) {
+  if (!value || value.startsWith('0001-') || Number.isNaN(Date.parse(value))) return ''
+  return (full ? fullDateTime : dateTime).format(new Date(value))
+}
+export function timeLabel(team: Pick<RecruitInput, 'start_at' | 'end_at' | 'time_type' | 'time_note'>) {
+  if (team.time_type === 'FIXED')
+    return [dateLabel(team.start_at), dateLabel(team.end_at)].filter(Boolean).join(' 至 ')
+  return team.time_note || (team.time_type === 'RECURRING' ? '周期活动' : '时间协商')
+}
+
+export function validContacts(contacts: Contact[]) {
+  return (
+    contacts.length > 0 &&
+    contacts.every((item) => (item.type.endsWith('_QR') ? item.asset_id : item.value?.trim()))
+  )
+}

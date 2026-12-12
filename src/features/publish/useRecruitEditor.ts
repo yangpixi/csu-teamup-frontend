@@ -1,0 +1,237 @@
+import { useEffect, useRef, useState } from 'react'
+import { type NavigateOptions, useBlocker, useLocation, useNavigate } from 'react-router'
+import { student } from '../../shared/api'
+import { useAction, useCommand, useResource } from '../../shared/hooks'
+import {
+  dateLabel,
+  feeNames,
+  timeLabel,
+  type Category,
+  type Draft,
+  type Me,
+  type RecruitInput,
+  type Recruitment,
+  validContacts,
+  visibilityNames,
+} from '../../shared/model'
+import { safePath } from '../../shared/navigation'
+import { blank, length, list } from './form'
+
+export type EditorProps = {
+  draft?: Draft
+  source?: Recruitment
+  me?: Me
+  reloadMe: () => void
+}
+
+export function useRecruitEditor({ draft, source, me, reloadMe }: EditorProps) {
+  const navigate = useNavigate()
+  const here = useLocation()
+  const allowNavigation = useRef(false)
+  const categories = useResource<Category[]>('/categories')
+  const [form, setForm] = useState<RecruitInput>(() => {
+    const original = draft?.payload || source
+    if (!original) return blank
+    return {
+      ...blank,
+      ...Object.fromEntries(
+        Object.keys(blank)
+          .filter((key) => key in original)
+          .map((key) => [key, original[key as keyof typeof original]]),
+      ),
+      deadline: original.deadline && !original.deadline.startsWith('0001-') ? original.deadline : undefined,
+      time_type: original.time_type || blank.time_type,
+      location_type: original.location_type || blank.location_type,
+      join_mode: original.join_mode || blank.join_mode,
+      visibility: original.visibility || blank.visibility,
+      fee_type: original.fee_type || blank.fee_type,
+      capacity: original.capacity || blank.capacity,
+      contacts: draft?.payload.contacts?.length ? draft.payload.contacts : blank.contacts,
+      tags: original.tags || [],
+      extra: original.extra || {},
+      asset_ids: original.asset_ids || [],
+    }
+  })
+  const [tags, setTags] = useState(form.tags.join('、'))
+  const [saved, setSaved] = useState(draft)
+  const [baseline, setBaseline] = useState(() => JSON.stringify(form))
+  const [preview, setPreview] = useState(false)
+  const [uploads, setUploads] = useState(0)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [info, setInfo] = useState('')
+  const action = useAction()
+  const command = useCommand()
+  const payload: RecruitInput = { ...form, tags: list(tags) }
+  const dirty = JSON.stringify(payload) !== baseline
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      (dirty || uploads > 0) &&
+      !allowNavigation.current &&
+      currentLocation.pathname + currentLocation.search !== nextLocation.pathname + nextLocation.search,
+  )
+  const title = source ? '编辑招募' : '发布招募'
+  const back = source
+    ? '/recruitments/' + source.id
+    : saved
+      ? '/me/drafts'
+      : safePath(here.state?.from || null)
+  useEffect(() => {
+    if (!dirty && !uploads) return
+    const prevent = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', prevent)
+    return () => window.removeEventListener('beforeunload', prevent)
+  }, [dirty, uploads])
+
+  function update<K extends keyof RecruitInput>(key: K, value: RecruitInput[K]) {
+    setForm((previous) => ({ ...previous, [key]: value, ...(key === 'category' ? { extra: {} } : {}) }))
+    setErrors((previous) => ({ ...previous, [key]: '' }))
+    setInfo('')
+  }
+
+  async function save() {
+    const result = await student.getJson<Draft>(saved ? '/me/drafts/' + saved.id : '/me/drafts', {
+      method: saved ? 'PATCH' : 'POST',
+      body: { version: saved?.version || 0, payload },
+    })
+    setSaved(result)
+    setBaseline(JSON.stringify(payload))
+    setInfo('草稿已保存')
+    return result
+  }
+
+  function navigateAfterSave(path: string, options?: NavigateOptions) {
+    allowNavigation.current = true
+    void navigate(path, options)
+    allowNavigation.current = false
+  }
+
+  function openPreview(now: number) {
+    const problems: Record<string, string> = {}
+    if (
+      !form.category ||
+      (!source && !categories.data?.some((item) => item.code === form.category && item.enabled))
+    )
+      problems.category = '请选择招募分类'
+    if (length(form.title) < 4 || length(form.title) > 40) problems.title = '标题须为 4–40 字'
+    if (length(form.description) < 10 || length(form.description) > 2000)
+      problems.description = '活动说明须为 10–2000 字'
+    const privateValues = form.contacts.flatMap((item) =>
+      item.value?.trim() && item.value.trim().length >= 5 ? [item.value.trim().toLowerCase()] : [],
+    )
+    for (const field of [
+      'title',
+      'description',
+      'requirements',
+      'location',
+      'time_note',
+      'fee_note',
+    ] as const) {
+      const text = form[field].toLowerCase()
+      if (/(?:^|\D)1[3-9]\d{9}(?:$|\D)/u.test(text) || privateValues.some((value) => text.includes(value)))
+        problems[field] ||= '请把联系信息填写在受控联系入口'
+    }
+    const end = form.time_type === 'FIXED' && form.end_at ? Date.parse(form.end_at) : undefined
+    if (form.time_type === 'FIXED') {
+      if (!form.start_at || end === undefined || !(Date.parse(form.start_at) < end))
+        problems.start_at = '请填写起止时间，结束须晚于开始'
+      else if (end <= now) problems.end_at = '活动结束时间须晚于当前时间'
+    }
+    if (form.time_type !== 'FIXED' && length(form.time_note) < (form.time_type === 'FLEXIBLE' ? 10 : 1))
+      problems.time_note = '请填写时间说明，协商活动至少 10 字'
+    if (form.location_type === 'OFFLINE' && length(form.location) < 2)
+      problems.location = '请填写公共活动地点（至少 2 字）'
+    if (
+      !Number.isInteger(form.capacity) ||
+      !Number.isInteger(form.external_count) ||
+      form.capacity < 2 ||
+      form.capacity > 100 ||
+      form.external_count < 0 ||
+      (source
+        ? form.capacity < source.confirmed_count - source.external_count + form.external_count
+        : form.capacity <= 1 + form.external_count)
+    )
+      problems.capacity = '请核对总人数、已有队友与可招募名额'
+    const published = source ? Date.parse(source.published_at) : now
+    const limit = published + 90 * 86400000
+    const deadline = form.deadline
+      ? Date.parse(form.deadline)
+      : end === undefined ? published + 7 * 86400000 : Math.min(end, limit)
+    if (!Number.isFinite(deadline) || (deadline <= now && form.deadline !== source?.deadline))
+      problems.deadline = '招募截止时间须晚于当前时间'
+    else if (deadline > limit) problems.deadline = '招募截止时间不能超过发布后 90 天'
+    else if (end !== undefined && deadline > end) problems.deadline = '招募截止时间不能晚于活动结束'
+    if (form.fee_type !== 'FREE' && !form.fee_note.trim()) problems.fee_note = '请说明费用项目及预估金额'
+    if (!source && !validContacts(form.contacts))
+      problems.contacts = '请填写至少一个完整的联系入口，或删除未填的入口'
+    if (payload.tags.length > 5 || payload.tags.some((tag) => length(tag) > 15))
+      problems.tags = '最多 5 个标签，每个不超过 15 字'
+    setErrors(problems)
+    if (Object.keys(problems).length) {
+      const field = document.getElementById('field-' + Object.keys(problems)[0])
+      field?.closest('details')?.setAttribute('open', '')
+      field?.scrollIntoView({ block: 'center' })
+      field?.querySelector<HTMLElement>('input, textarea, select, button')?.focus({ preventScroll: true })
+      return
+    }
+    if (!me?.verification.verified) {
+      setInfo('请先完成校园认证，草稿可以继续保存。')
+      window.scrollTo(0, 0)
+      return
+    }
+    setPreview(true)
+    window.scrollTo(0, 0)
+  }
+
+  const normalized: RecruitInput = {
+    ...payload,
+    location: payload.location.trim() || '线上',
+    start_at: form.time_type === 'FLEXIBLE' ? null : form.start_at,
+    end_at: form.time_type === 'FIXED' ? form.end_at : null,
+    time_note: form.time_type === 'FIXED' ? '' : form.time_note.trim(),
+    fee_note: form.fee_type === 'FREE' ? '' : form.fee_note.trim(),
+  }
+  const diffs = source
+    ? [
+        ['活动时间', timeLabel(source), timeLabel(normalized)],
+        ['活动地点', source.location, normalized.location],
+        ['招募截止', dateLabel(source.deadline), dateLabel(normalized.deadline)],
+        ['队伍总人数', String(source.capacity), String(normalized.capacity)],
+        ['已有队友人数', String(source.external_count), String(normalized.external_count)],
+        [
+          '费用',
+          [feeNames[source.fee_type], source.fee_note].filter(Boolean).join(' · '),
+          [feeNames[normalized.fee_type], normalized.fee_note].filter(Boolean).join(' · '),
+        ],
+        ['参与要求', source.requirements, normalized.requirements],
+        ['可见范围', visibilityNames[source.visibility], visibilityNames[normalized.visibility]],
+      ].filter(([, before, after]) => before !== after)
+    : []
+  async function publish() {
+    const path = source ? '/recruitments/' + source.id : '/recruitments'
+    const result = await command<{ id: string }>(
+      path,
+      {
+        ...normalized,
+        contacts: source ? undefined : normalized.contacts,
+        version: source?.version,
+        confirm_changes: source ? true : undefined,
+        draft_id: saved?.id,
+        draft_version: saved?.version,
+      },
+      source ? 'PATCH' : 'POST',
+    )
+    reloadMe()
+    navigateAfterSave('/recruitments/' + result.id, {
+      replace: true,
+      state: { success: source ? '招募已更新' : '招募已发布' },
+    })
+  }
+  return {
+    navigate, categories, form, tags, setTags, saved, preview, setPreview, uploads, setUploads,
+    errors, info, action, dirty, blocker, title, back, update, save, navigateAfterSave,
+    openPreview, normalized, diffs, publish,
+  }
+}

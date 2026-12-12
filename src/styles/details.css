@@ -1,0 +1,246 @@
+.data-line {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 8px;
+  padding: 7px 0;
+  margin: 0;
+}
+.data-line dt {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.data-line dd {
+  margin: 0;
+}
+.team-facts-with-icons .data-line {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: baseline;
+}
+.team-facts-with-icons dt {
+  position: relative;
+  padding-inline-start: 36px;
+  line-height: 28px;
+}
+.team-fact-icon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
+.recruitment-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.recruitment-action-grid > :is(.primary, .recruitment-action-wide) {
+  grid-column: 1 / -1;
+}
+.recruitment-action-grid > .badge {
+  justify-self: start;
+}
+.recruitment-action-grid > .button:last-child:nth-child(odd of .button:not(.primary, .recruitment-action-wide)) {
+  grid-column: 1 / -1;
+}
+.contacts-disclosure {
+  grid-column: 1 / -1;
+}
+.contacts-disclosure > button {
+  width: 100%;
+}
+.contacts-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.contacts-reveal > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.contacts-disclosure > [aria-expanded="true"] + .contacts-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .contacts-reveal {
+    transition: grid-template-rows 160ms ease-in-out, opacity 120ms ease-out;
+  }
+  .contacts-disclosure > [aria-expanded="true"] + .contacts-reveal {
+    transition: grid-template-rows 220ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 150ms ease-out;
+  }
+}
+.team-contacts {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.team-contacts > :not(.contact-row) {
+  margin-block: 10px;
+}
+.contact-row {
+  padding-bottom: 12px;
+}
+.contact-row + .contact-row {
+  border-top: 1px solid var(--line);
+}
+.contact-heading,
+.contact-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.contact-heading .link-button {
+  font-size: 0.82rem;
+}
+.contact-value {
+  background: var(--paper);
+  padding-inline: 10px 6px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.contact-value .link-button {
+  flex: none;
+  font-size: 0.88rem;
+}
+.contact-row > .button {
+  width: 100%;
+}
+.contact-row > small {
+  display: block;
+  margin-top: 8px;
+  white-space: pre-wrap;
+}
+.recruitment-action-tools {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.recruitment-action-grid:not(:empty) + .recruitment-action-tools {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+.choice-grid button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  background: #f7f9fc;
+}
+.choice-grid button[aria-pressed='true'] {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  border-color: #90a8ff;
+}
+.action-pad {
+  padding-bottom: calc(85px + env(safe-area-inset-bottom));
+}
+dialog {
+  border: 0;
+  border-radius: 18px;
+  padding: 0;
+  width: min(calc(100% - 26px), 480px);
+  max-height: 85dvh;
+  color: var(--ink);
+  box-shadow: 0 20px 90px #15234045;
+}
+dialog::backdrop {
+  background: #18253870;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: dialog-enter 180ms ease-out;
+  }
+  dialog[open]::backdrop {
+    animation: backdrop-enter 180ms ease-out;
+  }
+  dialog[data-closing] {
+    animation: dialog-exit 160ms ease-in both;
+  }
+  dialog[data-closing]::backdrop {
+    animation: backdrop-exit 160ms ease-in both;
+  }
+  @keyframes dialog-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes dialog-exit {
+    to {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes backdrop-enter {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes backdrop-exit {
+    to {
+      opacity: 0;
+    }
+  }
+}
+dialog > .panel {
+  padding: 18px;
+}
+
+.public-profile .profile-head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile-details {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.profile-details dt {
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.profile-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.profile-details .badge {
+  max-width: 100%;
+  white-space: normal;
+}
+.profile-bio {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.profile-details.compact {
+  margin-top: 12px;
+  padding-top: 12px;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.public-profile.stack {
+  display: grid;
+}
+.public-profile > .link-button {
+  width: 100%;
+  border-top: 1px solid var(--line);
+}

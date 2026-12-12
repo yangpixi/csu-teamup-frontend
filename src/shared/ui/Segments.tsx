@@ -1,0 +1,25 @@
+import { type ReactNode } from 'react'
+
+export function Segments({
+  options,
+  value,
+  onChange,
+  label,
+  className = '',
+}: {
+  options: [string, ReactNode][]
+  value: string
+  onChange: (value: string) => void
+  label: string
+  className?: string
+}) {
+  return (
+    <div className={'segments ' + className} role="group" aria-label={label}>
+      {options.map(([key, caption]) => (
+        <button type="button" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
+          {caption}
+        </button>
+      ))}
+    </div>
+  )
+}

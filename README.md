@@ -15,11 +15,58 @@ npm run dev
 
 后台账号由后端初始化，初始账号首次登录须修改密码。管理员需拥有对应业务角色。首次联调通常需要先在后台维护城市、学校和校区，学生使用邮箱验证码注册并设置用户名和密码，之后使用用户名或邮箱加密码登录；登录后可在账号设置中绑定手机号。存量邮箱账号可在注册页用原邮箱验证后补设用户名和密码，再提交并审核校园认证。
 
+## 登录会话
+
+配套 Go 服务需支持 [Cookie 会话补丁](patches/refresh-cookie.patch)。在前端项目根目录运行以下命令后重启后端。如果已有相同改动，请跳过。
+
+```sh
+git -C ~/GolandProjects/csu-teamup apply "$PWD/patches/refresh-cookie.patch"
+```
+
+浏览器使用 `X-Session-Mode: cookie` 请求登录、注册和刷新。Go 服务通过 `Set-Cookie` 写入或轮换 HttpOnly、Secure、SameSite=Lax 的刷新凭证，学生端和管理端使用独立的名称与路径。页面启动时向当前端的 `/auth/refresh` 发送空 JSON 对象，Access Token 仅保存在内存。退出登录时服务端撤销会话并清除 Cookie。旧版浏览器存储的令牌将被移除，升级后需重新登录。
+
+开发时使用 localhost 代理。生产环境使用 HTTPS，建议同源部署。若使用同站跨源 API，后端 origins 需明确允许前端源，并允许凭证和上述请求头。
+
+## 源码结构
+
+从 [main.tsx](src/main.tsx) 进入应用。新增页面时，先在对应业务目录实现，再到学生端或管理端注册路由。
+
+| 目录 | 职责 |
+| --- | --- |
+| [app](src/app) | 根路由、学生端布局与导航，按需加载管理端 |
+| [features](src/features) | 按业务组织页面、组件、Hooks 和数据逻辑 |
+| [shared](src/shared) | 请求客户端、通用 Hooks、数据模型、导航工具和复用 UI |
+| [styles](src/styles) | 学生端及公共样式，由 index.css 统一控制加载顺序 |
+
+学生端分为发现（discover）、招募详情与队伍管理（recruitment）、发布（publish）、账号（account）、个人中心（personal）和私聊（chat）。管理端的路由、页面和独立样式放在 [admin](src/features/admin)。
+
+仅在单个业务内使用的代码就近放置。跨业务复用且不依赖具体页面的组件放入 [shared/ui](src/shared/ui)。保持 shared 不引用 features 或 app。提交前运行 `npm run lint` 和 `npm run build`。
+
 ## 发现页定位
 
 通过 HTTPS 部署学生端，并使用支持 `preferred_city_id` 的后端。将业务覆盖城市的 WGS84 行政区边界放入 `public/city-boundaries.json`。文件是城市对象数组，每项包含 `name`、`bounds: [西, 南, 东, 北]` 和 `polygons`。每个多边形包含一个外环和零个或多个内环，每个环由 `[经度, 纬度]` 坐标组成。`name` 应与后端城市字典一致，可省略末尾的「市」。
 
 首次打开默认发现页时请求浏览器定位。经纬度在设备上匹配城市边界，组队接口只收到匹配的城市 ID。定位被拒绝、失败或缺少匹配城市时，列表显示全部有权限查看的组队。
+
+## 私聊与消息缓存
+
+招募详情页对已登录的非发起人显示「私聊发起人」，点击后创建或复用与发起人的会话并进入聊天页。消息页新增「通知 / 私聊」切换：私聊列表显示对方昵称、招募标题、最后一条消息和未读数，底部导航的角标同时统计站内通知和私聊未读消息。
+
+聊天数据分为三层：
+
+- PostgreSQL 是唯一可信数据源；发送成功后才作为服务端消息展示。
+- IndexedDB（Dexie.js，数据库名 `teamup-chat`）保存会话列表、最近消息和发件箱；刷新页面或短暂离线后仍能先显示缓存。
+- 内存 `Map` 缓存最近打开的会话，切换页面后再次进入可立即渲染；最多保留 6 个会话。
+
+发送消息会先在本地生成乐观消息并生成 `client_id`，写入 IndexedDB 发件箱后再请求后端；网络失败保留发件箱，点击「发送失败，重试」会用同一个 `client_id` 原样重发，后端保证幂等。打开聊天页、发送前后和每 5 秒会用 `after_id` 做一次增量同步；会话列表每 15 秒、未读数每 30 秒兜底刷新。
+
+实时推送使用一次性 ticket：前端先请求 `/api/v1/chat/ws-ticket`，再连接 `/api/v1/chat/ws?ticket=...`。开发环境的 Vite 代理已开启 `ws: true`，WebSocket 和普通 API 一样经 `/api/v1` 转发。生产环境若前后端同源反代则无需额外配置；若使用独立 API 域名，设置 `VITE_API_BASE_URL` 并在后端 `origins` 中加入实际前端源。WebSocket 断开后指数退避重连，消息始终可以通过 REST 的 `after_id` 补齐。退出登录会停止连接并清空 IndexedDB 与内存缓存。
+
+聊天页面、数据同步和连接管理位于 [src/features/chat](src/features/chat)。
+
+## 时间与时区
+
+招募的开始/结束时间和招募截止时间在日历中统一按 `Asia/Shanghai`（UTC+8）展示和录入；提交时转换为带 `+08:00` 的 RFC3339。后端返回的时间可能带 `Z`，也可能带服务器本地时区（例如 `+08:00`），前端都按绝对时刻解析后再按 `Asia/Shanghai` 格式化，不会因为服务器时区不同而出现二次偏移。
 
 ## 检查与部署
 

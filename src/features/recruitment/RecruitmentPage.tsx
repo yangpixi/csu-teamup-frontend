@@ -1,0 +1,301 @@
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { event, query, student } from '../../shared/api'
+import { useAction, useCommand, useResource, useSession } from '../../shared/hooks'
+import { statusNames, type Application, type Me, type Recruitment } from '../../shared/model'
+import { loginPath } from '../../shared/navigation'
+import { Failure, Skeleton } from '../../shared/ui/Feedback'
+import { Field } from '../../shared/ui/Field'
+import { Icon } from '../../shared/ui/Icon'
+import { Header, Section } from '../../shared/ui/Layout'
+import { Avatar, SecureImage } from '../../shared/ui/Media'
+import { Modal } from '../../shared/ui/Modal'
+import { ProfileDetails } from '../../shared/ui/ProfileDetails'
+import { ReasonModal } from '../../shared/ui/ReasonModal'
+import { startConversation } from '../chat/conversations'
+import { ContactsPanel, type ContactPhase } from './ContactsPanel'
+import { Manage } from './Manage'
+import { TeamFacts } from './TeamFacts'
+
+export default function RecruitmentPage({
+  reloadMe,
+  discovery,
+  me,
+}: {
+  reloadMe: () => void
+  discovery: string
+  me?: Me
+}) {
+  const { id } = useParams()
+  const [params] = useSearchParams()
+  const route = useLocation()
+  const resource = useResource<Recruitment>('/recruitments/' + id, student, 30000)
+  useEffect(() => {
+    if (id) event('recruitment_view', id)
+  }, [id])
+  return (
+    <>
+      <Header title="招募详情" back={discovery} />
+      <main className="page stack recruitment-page">
+        {resource.loading && <Skeleton />}
+        <Failure error={resource.error} retry={resource.reload} />
+        {resource.data && !resource.error && (
+          <TeamView
+            key={resource.data.id}
+            team={resource.data}
+            me={me}
+            changed={() => {
+              resource.reload()
+              reloadMe()
+            }}
+            startContacts={params.get('show') === 'contacts'}
+            success={route.state?.success}
+          />
+        )}
+        {!resource.loading && !resource.data && (
+          <Link className="button" to={discovery}>
+            返回发现
+          </Link>
+        )}
+      </main>
+    </>
+  )
+}
+
+function TeamView({
+  team,
+  me,
+  startContacts,
+  changed,
+  success,
+}: {
+  team: Recruitment
+  me?: Me
+  startContacts: boolean
+  changed: () => void
+  success?: string
+}) {
+  const session = useSession()
+  const here = useLocation()
+  const navigate = useNavigate()
+  const teamPath = '/recruitments/' + team.id
+  const cap = team.capabilities
+  const [dialog, setDialog] = useState<'join' | 'leave' | 'share' | 'manage'>()
+  const [contactPhase, setContactPhase] = useState<ContactPhase>(startContacts ? 'open' : 'closed')
+  const [result, setResult] = useState(success || '')
+  const [shareUrl, setShareUrl] = useState('')
+  const action = useAction()
+  const command = useCommand()
+  const active = team.activity_status === 'ACTIVE'
+  const member = cap.reason === 'already_member' || cap.can_manage || cap.can_leave
+  const pending = cap.reason === 'PENDING'
+  async function share() {
+    const data = await student.getJson<{ title: string; path: string }>(teamPath + '/share')
+    const url = new URL(data.path, location.origin).href
+    setShareUrl(url)
+    setDialog('share')
+  }
+
+  return (
+    <>
+      {result && (
+        <p className="banner" role="status">
+          {result}
+        </p>
+      )}
+      <Failure error={action.error} />
+      <div className="recruitment-layout stack">
+        <Section title={team.title}>
+          <span className={'badge ' + (team.status === 'OPEN' ? 'green' : '')}>
+            {statusNames[team.status] || team.status}
+          </span>
+          {active ? (
+            <TeamFacts team={team} confirmed={team.confirmed_count} showIcons />
+          ) : (
+            <p>{team.activity_reason || '本次活动已结束，历史记录仅保留活动摘要。'}</p>
+          )}
+          {active && Boolean(team.asset_ids?.length) && (
+            <div className="photo-grid">
+              {team.asset_ids.map((id, index) => (
+                <SecureImage
+                  key={id}
+                  path={'/assets/' + id + '/content'}
+                  alt={'活动图片 ' + (index + 1)}
+                  className="asset-photo"
+                />
+              ))}
+            </div>
+          )}
+        </Section>
+        <div className="stack recruitment-sidebar">
+          <Section title="发起人">
+            <div className="spread">
+              <div className="inline">
+                <Avatar person={team.owner} context={team.id} />
+                {team.owner.nickname}
+                {team.owner.verified && <span className="badge green">已认证</span>}
+              </div>
+              {!!team.owner.id && active && (
+                <Link className="link-button accent" to={query('/users/' + team.owner.id, { context: team.id })}>
+                  查看资料
+                </Link>
+              )}
+            </div>
+            {active && <small>{[team.school_name, team.campus_name].filter(Boolean).join(' · ')}</small>}
+            {active && <ProfileDetails person={team.owner} compact />}
+          </Section>
+          {active && (
+            <Section title="队伍操作">
+              <div className="recruitment-action-grid">
+                {team.status === 'OPEN' && !session && (
+                  <Link className="button primary" to={loginPath(here.pathname + here.search)}>
+                    登录后加入
+                  </Link>
+                )}
+                {team.status === 'OPEN' && session && cap.reason === 'campus_verification_required' && (
+                  <Link
+                    className="button primary"
+                    to={query('/me/verification', { return_to: here.pathname + here.search })}
+                  >
+                    认证后加入
+                  </Link>
+                )}
+                {(cap.can_apply || cap.can_join) && (
+                  <button className="button primary" onClick={() => setDialog('join')}>
+                    {cap.can_join ? '直接加入' : '申请加入'}
+                  </button>
+                )}
+                {pending && (
+                  <Link className="button recruitment-action-wide" to="/me/applications?filter=PENDING">
+                    申请待审核 · 查看或撤回
+                  </Link>
+                )}
+                {cap.reason === 'REJECTED' && <span className="badge recruitment-action-wide">申请未通过</span>}
+                {cap.can_view_contacts && (
+                  <ContactsPanel team={team} changed={changed} phase={contactPhase} setPhase={setContactPhase} />
+                )}
+                {session && me?.account.id && team.owner.id !== me.account.id && (
+                  <button
+                    className="button"
+                    disabled={action.busy}
+                    onClick={() =>
+                      void action.run(async () => {
+                        const conversation = await startConversation(team.id)
+                        navigate('/messages/' + conversation.id)
+                      })
+                    }
+                  >
+                    <Icon name="message" size={17} />
+                    私聊发起人
+                  </button>
+                )}
+                {member && (
+                  <Link className="button" to={teamPath + '/members'}>
+                    成员名单
+                  </Link>
+                )}
+                {cap.can_manage && (
+                  <button className="button" onClick={() => setDialog('manage')}>
+                    管理招募
+                  </button>
+                )}
+                {cap.can_leave && (
+                  <button className="button danger" onClick={() => setDialog('leave')}>
+                    退出队伍
+                  </button>
+                )}
+              </div>
+              <div className="recruitment-action-tools">
+                <button className="link-button" disabled={action.busy} onClick={() => void action.run(share)}>
+                  <Icon name="share" size={17} />
+                  分享
+                </button>
+                {session && (
+                  <Link
+                    className="link-button"
+                    to={query('/reports/new', { object_type: 'RECRUITMENT', object_id: team.id })}
+                  >
+                    <Icon name="flag" size={17} />
+                    举报招募
+                  </Link>
+                )}
+              </div>
+            </Section>
+          )}
+        </div>
+      </div>
+      {dialog === 'join' && (
+        <Modal title={cap.can_join ? '确认加入队伍' : '申请加入队伍'} onClose={() => setDialog(undefined)}>
+          <form
+            className="form-grid"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const message = new FormData(e.currentTarget).get('message')
+              void action.run(async () => {
+                const response = await command<Application>(
+                  teamPath + (cap.can_join ? '/join' : '/applications'),
+                  { version: team.version, message },
+                )
+                setDialog(undefined)
+                changed()
+                setResult(
+                  response.status === 'PENDING'
+                    ? '申请已提交，等待发起人处理。'
+                    : '已加入队伍，可以查看联系方式。',
+                )
+                if (cap.can_join) {
+                  setContactPhase('open')
+                  event('contact_opened', team.id)
+                }
+              })
+            }}
+          >
+            <p>确认活动条件后提交，队伍当前剩余 {team.remaining_count} 个名额。</p>
+            <Field label="申请留言（选填）">
+              <textarea name="message" maxLength={300} rows={4} placeholder="介绍你自己或说明能参与的时间" />
+            </Field>
+            <Failure error={action.error} />
+            <button className="button primary" disabled={action.busy}>
+              确认{cap.can_join ? '加入' : '申请'}
+            </button>
+          </form>
+        </Modal>
+      )}
+      {dialog === 'leave' && (
+        <ReasonModal
+          title="退出队伍"
+          caption="确认退出"
+          close={() => setDialog(undefined)}
+          submit={async (reason) => {
+            await command(teamPath + '/leave', { reason })
+            setDialog(undefined)
+            setContactPhase('closed')
+            setResult('已退出队伍')
+            changed()
+          }}
+        />
+      )}
+      {dialog === 'share' && (
+        <Modal title="分享招募" onClose={() => setDialog(undefined)}>
+          <Field label="链接">
+            <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} />
+          </Field>
+          <button
+            className="button primary"
+            onClick={() =>
+              void action.run(async () => {
+                await navigator.clipboard.writeText(shareUrl)
+                setDialog(undefined)
+                setResult('链接已复制')
+              })
+            }
+          >
+            复制链接
+          </button>
+          <Failure error={action.error} />
+        </Modal>
+      )}
+      {dialog === 'manage' && <Manage team={team} close={() => setDialog(undefined)} changed={changed} />}
+    </>
+  )
+}

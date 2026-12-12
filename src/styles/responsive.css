@@ -1,0 +1,109 @@
+@media (width < 720px) {
+  dialog.discover-filter-sheet {
+    inset: 0 0 auto;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-bottom)));
+    border-radius: 0 0 18px 18px;
+    overscroll-behavior: contain;
+  }
+  dialog.discover-filter-sheet > .panel {
+    padding-top: calc(18px + env(safe-area-inset-top));
+    border-radius: inherit;
+  }
+}
+@media (width < 720px) and (prefers-reduced-motion: no-preference) {
+  dialog.discover-filter-sheet[open] {
+    animation: discover-filter-sheet-enter 220ms ease-out;
+  }
+  dialog.discover-filter-sheet[data-closing] {
+    animation: discover-filter-sheet-exit 160ms ease-in both;
+  }
+  @keyframes discover-filter-sheet-enter {
+    from {
+      transform: translateY(-100%);
+    }
+  }
+  @keyframes discover-filter-sheet-exit {
+    to {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+  }
+}
+.search-box input:not([type='checkbox']):not([type='radio']) {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+@media (min-width: 720px) {
+  .app-shell {
+    max-width: 580px;
+  }
+  .bottom-nav,
+  .bottom-actions {
+    width: min(100%, 580px);
+  }
+  .page {
+    padding-inline: 22px;
+  }
+  .page-header {
+    padding-inline: 24px;
+  }
+  .discover-top {
+    padding-inline: 22px;
+  }
+}
+@media (max-width: 359px) {
+  .page,
+  .discover-top {
+    padding-inline: 12px;
+  }
+  .categories button {
+    font-size: 0.81rem;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+.highlight {
+  outline: 2px solid #86a1ff;
+}
+.team-meta + .notice-body {
+  margin-top: 4px;
+}
+.toolbar + .banner {
+  margin-bottom: 10px;
+}
+.panel > .badge + .stack,
+.panel .photo-grid,
+.panel > p + .button,
+.panel > p + .inline {
+  margin-top: 12px;
+}
+.verification-icon {
+  background: #e5f6ed;
+  color: var(--green);
+}
+.notice-body .unread-dot {
+  margin-right: 4px;
+}
+.notice-team {
+  margin-top: 9px;
+  font-size: 0.92rem;
+}
