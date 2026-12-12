@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { admin } from '../../shared/api'
 import { useAction, useResource } from '../../shared/hooks'
-import { statusNames, type Entry } from '../../shared/model'
+import { statusNames } from '../../shared/model'
 import { Failure, Skeleton } from '../../shared/ui/Feedback'
 import { Field } from '../../shared/ui/Field'
 import { Section } from '../../shared/ui/Layout'
@@ -13,11 +13,12 @@ import { When } from '../../shared/ui/When'
 import { AdminTitle } from './components'
 
 type ReviewData = {
+  applicant_nickname?: string
+  school_name?: string
+  campus_name?: string
   verification: {
     id: string
     user_id: string
-    school_id: string
-    campus_id: string
     status: string
     version: number
     reason?: string
@@ -34,8 +35,6 @@ export function VerificationReview() {
   const action = useAction()
   const [decision, setDecision] = useState<'approve' | 'reject' | 'revoke'>()
   const data = source.data
-  const schools = useResource<Entry[]>('/schools?limit=50')
-  const campuses = useResource<Entry[]>(data ? '/schools/' + data.verification.school_id + '/campuses' : null)
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
@@ -73,13 +72,9 @@ export function VerificationReview() {
             <h2>申请单 {data.verification.id}</h2>
             <span className="badge">{statusNames[data.verification.status] || data.verification.status}</span>
           </div>
+          <p>申请人昵称：{data.applicant_nickname || '—'}</p>
           <p>
-            学校{' '}
-            {schools.data?.find((item) => item.id === data.verification.school_id)?.name ||
-              data.verification.school_id}{' '}
-            ·{' '}
-            {campuses.data?.find((item) => item.id === data.verification.campus_id)?.name ||
-              data.verification.campus_id}
+            学校：{data.school_name || '—'} · 校区：{data.campus_name || '—'}
           </p>
           <p>
             提交时间 <When date={data.verification.created_at} /> · 处理期限{' '}

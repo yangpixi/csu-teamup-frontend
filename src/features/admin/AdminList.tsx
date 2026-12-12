@@ -36,10 +36,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
   const [notice, setNotice] = useState('')
   const [creating, setCreating] = useState(false)
   const cities = useResource<Entry[]>(kind === 'recruitments' ? '/cities?limit=50' : null, admin)
-  const schools = useResource<Entry[]>(
-    ['recruitments', 'verification-requests'].includes(kind) ? '/schools?limit=50' : null,
-    admin,
-  )
+  const schools = useResource<Entry[]>(kind === 'recruitments' ? '/schools?limit=50' : null, admin)
   const path = kind === 'jobs' ? '/jobs/assets' : kind === 'audit' && myAudit ? '/audit/mine' : '/' + kind
   const state = useResource<(ListRow | { recruitment: ListRow })[]>(
     query(path, { status, offset, limit: 21, ...params, actor_id: myAudit ? undefined : params.actor_id }),
@@ -219,11 +216,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
                 }
               >
                 {config.fields.map(([key]) => (
-                  <td key={key}>
-                    {(key === 'school_id'
-                      ? schools.data?.find((item) => item.id === row[key])?.name
-                      : undefined) || cell(key, row[key], kind)}
-                  </td>
+                  <td key={key}>{cell(key, row[key], kind)}</td>
                 ))}
                 {kind !== 'audit' && (
                   <td>

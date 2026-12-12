@@ -20,8 +20,9 @@ export const listConfig: Record<
   'verification-requests': {
     fields: [
       ['id', '申请单'],
-      ['school_id', '学校'],
-      ['campus_id', '校区'],
+      ['applicant_nickname', '申请人昵称'],
+      ['school_name', '学校'],
+      ['campus_name', '校区'],
       ['status', '状态'],
       ['created_at', '提交时间'],
       ['review_by', '处理期限'],
